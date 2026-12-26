@@ -1,0 +1,77 @@
+{
+  "name": "PrestaShop",
+  "language": "php",
+  "extends": "php",
+  "description": "PrestaShop: Tools::getValue request reads, pSQL/bqSQL escaping, Db::getInstance() raw queries, admin tokens, front and admin controllers.",
+  "detect": {
+    "any": [
+      "classes/Tools.php",
+      "config/defines.inc.php"
+    ],
+    "content": [
+      [
+        "classes/Tools.php",
+        "class ToolsCore"
+      ]
+    ]
+  },
+  "request_functions": {
+    "tools::getvalue": "Tools::getValue",
+    "tools::getallvalues": "Tools::getAllValues",
+    "tools::getrawvalue": "Tools::getRawValue"
+  },
+  "sanitizers": [
+    "psql",
+    "bqsql",
+    "tools::safeoutput",
+    "tools::htmlentitiesutf8",
+    "validate::isint",
+    "validate::isunsignedint",
+    "tools::str2url",
+    "tools::purifyhtml"
+  ],
+  "sql_safe": [
+    "psql",
+    "bqsql"
+  ],
+  "output_escapers": [
+    "tools::safeoutput",
+    "tools::htmlentitiesutf8",
+    "tools::purifyhtml"
+  ],
+  "sink_methods": {
+    "execute": [
+      "Raw SQL call",
+      "(db|getinstance\\(\\))"
+    ],
+    "executes": [
+      "Raw SQL call",
+      "(db|getinstance\\(\\))"
+    ],
+    "getrow": [
+      "Raw SQL call",
+      "(db|getinstance\\(\\))"
+    ],
+    "getvalue": [
+      "Raw SQL call",
+      "(db|getinstance\\(\\))"
+    ],
+    "query": [
+      "Raw SQL call",
+      "(db|getinstance\\(\\))"
+    ]
+  },
+  "guards": [
+    "tools::getadmintokenlite",
+    "tools::getadmintoken",
+    "tools::getisset"
+  ],
+  "guard_methods": [
+    "checktoken",
+    "access",
+    "isloggedback",
+    "islogged",
+    "viewaccess"
+  ],
+  "nonce_guard_regex": "(token)"
+}

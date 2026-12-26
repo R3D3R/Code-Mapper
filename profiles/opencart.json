@@ -1,0 +1,34 @@
+{
+  "name": "OpenCart",
+  "language": "php",
+  "extends": "php",
+  "description": "OpenCart: $this->request->get/post/cookie/files/server arrays, $this->db->query with escape(), user permission checks, catalog and admin controllers.",
+  "detect": {
+    "any": [
+      "system/engine/controller.php",
+      "system/startup.php"
+    ],
+    "content": [
+      [
+        "system/engine/controller.php",
+        "abstract class Controller|class Controller"
+      ]
+    ]
+  },
+  "request_property_regex": "->request->(get|post|cookie|files|server|request)$",
+  "sanitizer_methods": [
+    "escape"
+  ],
+  "sql_safe": [
+    "->escape"
+  ],
+  "guard_methods": [
+    "haspermission",
+    "islogged",
+    "getid"
+  ],
+  "cap_guards": {
+    "haspermission": 1
+  },
+  "controller_path_regex": "(^|/)(admin|catalog)/controller/"
+}

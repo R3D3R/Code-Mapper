@@ -1,0 +1,193 @@
+{
+  "name": "Laravel",
+  "language": "php",
+  "extends": "php",
+  "description": "Laravel: routes/*.php (Route::get/post/…/resource/apiResource, groups with prefix and middleware, controller groups), controller middleware, Blade {!! !!} raw output, Eloquent/Query Builder raw SQL, Gate/Policy checks.",
+  "detect": {
+    "files": [
+      "artisan"
+    ],
+    "any": [
+      "bootstrap/app.php",
+      "app/Http/Kernel.php"
+    ],
+    "content": [
+      [
+        "composer.json",
+        "laravel/framework"
+      ]
+    ]
+  },
+  "request_functions": {
+    "request": "request()",
+    "old": "old()",
+    "request::input": "Request::input",
+    "request::get": "Request::get",
+    "request::query": "Request::query",
+    "request::all": "Request::all",
+    "input::get": "Input::get",
+    "input::all": "Input::all"
+  },
+  "sink_methods": {
+    "to": [
+      "Redirect",
+      "redirect\\(\\)"
+    ],
+    "away": [
+      "Redirect",
+      ""
+    ],
+    "selectraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "whereraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "orwhereraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "havingraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "orderbyraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "groupbyraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "fromraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "statement": [
+      "Raw SQL call",
+      ""
+    ],
+    "unprepared": [
+      "Raw SQL call",
+      ""
+    ],
+    "raw": [
+      "Raw SQL call",
+      ""
+    ]
+  },
+  "sinks": {
+    "db::raw": "Raw SQL call",
+    "db::select": "Raw SQL call",
+    "db::statement": "Raw SQL call",
+    "db::unprepared": "Raw SQL call",
+    "db::insert": "Raw SQL call",
+    "db::update": "Raw SQL call",
+    "db::delete": "Raw SQL call",
+    "redirect": "Redirect",
+    "response::download": "File read",
+    "storage::get": "File read",
+    "storage::put": "File write / delete / move",
+    "storage::delete": "File write / delete / move",
+    "unserialize": "Deserialisation",
+    "blade::render": "Template from string"
+  },
+  "guards": [
+    "abort_unless",
+    "abort_if",
+    "auth::check",
+    "auth::guest",
+    "gate::allows",
+    "gate::denies",
+    "gate::authorize",
+    "gate::check",
+    "gate::any"
+  ],
+  "guard_methods": [
+    "authorize",
+    "authorizeresource",
+    "can",
+    "cannot",
+    "cant",
+    "allows",
+    "denies",
+    "check",
+    "hasrole",
+    "hasanyrole",
+    "haspermissionto",
+    "hasverifiedemail"
+  ],
+  "cap_guards": {
+    "authorize": 0,
+    "can": 0,
+    "gate::allows": 0,
+    "gate::authorize": 0,
+    "gate::denies": 0
+  },
+  "sanitizers": [
+    "e",
+    "htmlspecialchars",
+    "strip_tags",
+    "str::slug",
+    "intval",
+    "clean",
+    "purify"
+  ],
+  "sql_safe": [
+    "validated"
+  ],
+  "entry_exclude_regex": "(^|/)(vendor|tests?|storage|bootstrap/cache|node_modules|database/migrations)(/|$)",
+  "subsystems": [
+    [
+      "Third-party libraries",
+      "^vendor/"
+    ],
+    [
+      "Routes",
+      "^routes/"
+    ],
+    [
+      "HTTP: controllers",
+      "^app/Http/Controllers/"
+    ],
+    [
+      "HTTP: middleware & requests",
+      "^app/Http/(Middleware|Requests)/"
+    ],
+    [
+      "Models",
+      "^app/Models/"
+    ],
+    [
+      "Policies & auth",
+      "^app/(Policies|Providers/Auth)"
+    ],
+    [
+      "Views (Blade)",
+      "^resources/views/"
+    ],
+    [
+      "Application code",
+      "^app/"
+    ],
+    [
+      "Configuration",
+      "^config/"
+    ],
+    [
+      "Database",
+      "^database/"
+    ],
+    [
+      "Tests",
+      "^tests/"
+    ]
+  ],
+  "texts": {
+    "output_hint": "Blade {{ }} escapes output; {!! !!} does not (listed under security-relevant calls as Markup marked safe). Responses built with response()->make() or echo bypass escaping.",
+    "redirect_hint": "redirect($url), redirect()->to() and ->away() follow any URL. Laravel offers url()->previous() and intended(); check request values reaching redirects."
+  },
+  "entry_path_regex": "^public/[^/]+\\.php$|^server\\.php$"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "Flask",
+  "language": "py",
+  "extends": "python",
+  "description": "Flask and Quart: @app.route / blueprint routes with url_prefix, add_url_rule, MethodView, login and role decorators.",
+  "detect": {
+    "content": [
+      [
+        "*.py",
+        "^\\s*(from flask import|import flask\\b|from quart import)"
+      ]
+    ]
+  },
+  "texts": {
+    "redirect_hint": "redirect() targets built from request data (next=, return_to=) are open redirects unless checked against the host or a list of allowed paths."
+  }
+}

@@ -1,0 +1,346 @@
+{
+  "name": "Drupal",
+  "language": "php",
+  "extends": "symfony",
+  "description": "Drupal 8–11: *.routing.yml routes with their access requirements, forms, entity forms, services, procedural and #[Hook] hooks, event subscribers, permissions and default roles.",
+  "detect": {
+    "files": [
+      "core/lib/Drupal.php"
+    ],
+    "content": [
+      [
+        "*.info.yml",
+        "^core_version_requirement:|^type:\\s*(module|theme|profile)"
+      ]
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "form input",
+      "recv": "form_state$",
+      "methods": [
+        "getvalue",
+        "getvalues",
+        "getuserinput",
+        "getcompleteform"
+      ]
+    },
+    {
+      "label": "request bag",
+      "recv": "(getcurrentrequest\\(\\)|getrequest\\(\\)|::request\\(\\)|request\\(\\)|\\$request|->request)->(query|request|attributes|cookies|headers|files|server)$",
+      "methods": [
+        "get",
+        "all",
+        "getint",
+        "getalpha",
+        "getalnum",
+        "getdigits",
+        "getboolean",
+        "keys"
+      ],
+      "san": {
+        "getint": "int cast",
+        "getdigits": "filtered (digits)",
+        "getalpha": "filtered (alpha)",
+        "getalnum": "filtered (alnum)",
+        "getboolean": "int cast"
+      }
+    },
+    {
+      "label": "request",
+      "recv": "(getcurrentrequest\\(\\)|getrequest\\(\\)|::request\\(\\))$",
+      "methods": [
+        "get",
+        "getcontent",
+        "getrequesturi",
+        "getpathinfo",
+        "getquerystring",
+        "toarray",
+        "getpayload"
+      ]
+    }
+  ],
+  "guard_methods": [
+    "access",
+    "checkaccess",
+    "haspermission",
+    "hasrole",
+    "isauthenticated",
+    "isanonymous",
+    "accesscheck",
+    "validatetoken",
+    "createaccess",
+    "fieldaccess",
+    "access_check"
+  ],
+  "guards": [
+    "user_access",
+    "drupal_valid_token",
+    "accessresult::allowedifhaspermission",
+    "accessresult::allowedifhaspermissions",
+    "accessresult::allowedif",
+    "accessresult::forbiddenif"
+  ],
+  "cap_guards": {
+    "haspermission": 0,
+    "user_access": 0,
+    "accessresult::allowedifhaspermission": 1,
+    "accessresult::allowedifhaspermissions": 1
+  },
+  "nonce_guard_regex": "(validatetoken|valid_token|csrf)",
+  "login_guard_regex": "^(isauthenticated|isanonymous)$",
+  "sinks": {
+    "markup::create": "Markup marked safe",
+    "viewsrenderpipelinemarkup::create": "Markup marked safe",
+    "fieldpluginbase::rendertext": "Markup marked safe",
+    "db_query": "Raw SQL call",
+    "db_query_range": "Raw SQL call"
+  },
+  "sink_methods": {
+    "query": [
+      "Raw SQL call",
+      "(db|database|connection|conn)"
+    ],
+    "queryrange": [
+      "Raw SQL call",
+      "(db|database|connection)"
+    ],
+    "querytemporary": [
+      "Raw SQL call",
+      "(db|database|connection)"
+    ],
+    "where": [
+      "Raw SQL call",
+      "(query|select|condition)"
+    ],
+    "addexpression": [
+      "Raw SQL call",
+      "(query|select)"
+    ],
+    "having": [
+      "Raw SQL call",
+      "(query|select)"
+    ],
+    "condition": [
+      "Raw SQL call",
+      "(query|select|condition)"
+    ],
+    "redirect": [
+      "Redirect",
+      ""
+    ],
+    "setredirecturl": [
+      "Redirect",
+      "form_state"
+    ],
+    "setredirect": [
+      "Redirect",
+      "form_state"
+    ],
+    "render": [
+      "Template from string",
+      "(twig|environment)"
+    ]
+  },
+  "sanitizers": [
+    "html::escape",
+    "html::decodeentities",
+    "xss::filter",
+    "xss::filteradmin",
+    "html::cleancssidentifier",
+    "html::getclass",
+    "html::getid",
+    "html::getuniqueid",
+    "urlhelper::stripdangerousprotocols",
+    "urlhelper::filterbadprotocol",
+    "check_markup",
+    "check_plain",
+    "filter_xss",
+    "unicode::truncate",
+    "crypt::hashbase64",
+    "crypt::randombytesbase64",
+    "number::validstep",
+    "t",
+    "formattablemarkup",
+    "->escape",
+    "->escapelike"
+  ],
+  "sanitizer_methods": [
+    "escapelike",
+    "escapefield",
+    "escapetable",
+    "escapealias",
+    "escapedatabase",
+    "quoteidentifiers",
+    "check",
+    "translate"
+  ],
+  "output_escapers": [
+    "html::escape",
+    "xss::filter",
+    "xss::filteradmin",
+    "html::cleancssidentifier",
+    "html::getclass",
+    "html::getid",
+    "urlhelper::stripdangerousprotocols",
+    "urlhelper::filterbadprotocol",
+    "check_markup",
+    "check_plain",
+    "filter_xss",
+    "t",
+    "->translate"
+  ],
+  "sql_safe": [
+    "->escapelike",
+    "->escapefield",
+    "->escapetable",
+    "->escapealias",
+    "->quoteidentifiers"
+  ],
+  "hook_fire_methods": {
+    "invokeall": [
+      "action",
+      0,
+      "",
+      "(modulehandler|module_handler|handler)"
+    ],
+    "invokeallwith": [
+      "action",
+      0,
+      "",
+      "(modulehandler|module_handler|handler)"
+    ],
+    "invokealldeprecated": [
+      "action",
+      1,
+      "",
+      "(modulehandler|module_handler|handler)"
+    ],
+    "invoke": [
+      "action",
+      1,
+      "",
+      "(modulehandler|module_handler)"
+    ],
+    "alter": [
+      "filter",
+      0,
+      "_alter",
+      "(modulehandler|module_handler|themehandler|thememanager|theme_handler|theme_manager|handler)"
+    ],
+    "dispatch": [
+      "action",
+      1,
+      "",
+      "(eventdispatcher|event_dispatcher|dispatcher)"
+    ]
+  },
+  "include_constants": {
+    "DRUPAL_ROOT": ""
+  },
+  "include_vars": {
+    "$app_root": "",
+    "$root": ""
+  },
+  "subsystems": [
+    [
+      "Third-party libraries",
+      "^vendor/|(^|/)vendor/|^third_party/|^core/assets/vendor/"
+    ],
+    [
+      "Tests",
+      "(^|/)tests?/|(^|/)Tests?/"
+    ],
+    [
+      "Core: HTTP, routing & access",
+      "^core/lib/Drupal/Core/(Routing|Access|EventSubscriber|Http|StackMiddleware|Controller|ParamConverter|PathProcessor|Session|Authentication)/"
+    ],
+    [
+      "Core: forms & render",
+      "^core/lib/Drupal/Core/(Form|Render|Template|Theme|Ajax)/"
+    ],
+    [
+      "Core: entities & fields",
+      "^core/lib/Drupal/Core/(Entity|Field|TypedData|Config)/"
+    ],
+    [
+      "Core: database",
+      "^core/lib/Drupal/Core/Database/|^core/modules/(mysql|pgsql|sqlite)/"
+    ],
+    [
+      "Core: other library",
+      "^core/lib/Drupal/Core/"
+    ],
+    [
+      "Core: components",
+      "^core/lib/Drupal/Component/"
+    ],
+    [
+      "Core: users & auth",
+      "^core/modules/(user|basic_auth|ban|shortcut)/"
+    ],
+    [
+      "Core: REST, JSON:API & serialization",
+      "^core/modules/(rest|jsonapi|serialization|hal)/"
+    ],
+    [
+      "Core: file, media & images",
+      "^core/modules/(file|image|media|media_library|ckeditor5|editor)/"
+    ],
+    [
+      "Core: content & nodes",
+      "^core/modules/(node|comment|taxonomy|block_content|contact|path|path_alias|menu_ui|menu_link_content|link|text|filter)/"
+    ],
+    [
+      "Core: views",
+      "^core/modules/(views|views_ui)/"
+    ],
+    [
+      "Core: modules",
+      "^core/modules/"
+    ],
+    [
+      "Core: themes & profiles",
+      "^core/(themes|profiles|recipes)/"
+    ],
+    [
+      "Core: includes & bootstrap",
+      "^core/(includes|scripts|[^/]+\\.php)|^[^/]+\\.php$"
+    ],
+    [
+      "Contributed / custom modules",
+      "^modules/"
+    ],
+    [
+      "Contributed / custom themes",
+      "^themes/"
+    ],
+    [
+      "Site configuration",
+      "^sites/"
+    ],
+    [
+      "Client-side code",
+      "\\.(js|mjs|ts|vue)$"
+    ]
+  ],
+  "entry_path_regex": "^(index|update|install|authorize|rebuild|cron|statistics)\\.php$|^core/(index|install|update|authorize|rebuild|cron|statistics)\\.php$|^core/modules/statistics/statistics\\.php$",
+  "entry_exclude_regex": "(^|/)(vendor|tests?|Tests?)/",
+  "key_function_regex": "(token|csrf|passw|hash|secret|crypt|session|cookie|otp|totp|mfa|flood|onetime|one_time|login|hmac|signature)",
+  "hooks_label": "Hooks & events",
+  "ref": {
+    "name": "Drupal API reference",
+    "function": "https://api.drupal.org/api/drupal/11.x/search/{fn}",
+    "method": "https://api.drupal.org/api/drupal/11.x/search/{fn}",
+    "class": "https://api.drupal.org/api/drupal/11.x/search/{class}",
+    "hook": "https://api.drupal.org/api/drupal/11.x/search/hook_{hook}",
+    "exclude_regex": "^vendor/|(^|/)tests?/|^modules/|^themes/"
+  },
+  "texts": {
+    "sql_hint": "Queries whose SQL text, or condition()/where()/addExpression() fragment, includes a value with no placeholder, escape*() call or integer cast seen on it. Drupal's database API binds values passed as arguments (:placeholders); fragments and field names are passed as they are.",
+    "output_hint": "Output with no escaping seen. Most Drupal output goes through Twig auto-escaping and render arrays (#markup is filtered with Xss::filterAdmin), so direct echo is rare; Markup::create() and #children / inline templates mark strings as safe and are listed under security-relevant calls.",
+    "redirect_hint": "RedirectResponse / TrustedRedirectResponse and form redirects. Drupal's RedirectResponseSubscriber refuses external RedirectResponse targets unless they are trusted; check TrustedRedirectResponse uses and destination handling.",
+    "sanitiser_caveat": "for example Html::escape before SQL",
+    "roles_note": "Roles are the standard install profile's roles (core/profiles/standard/config/install/user.role.*.yml); sites change them in configuration."
+  }
+}

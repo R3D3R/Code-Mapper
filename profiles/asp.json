@@ -1,0 +1,275 @@
+{
+  "name": "Classic ASP (VBScript)",
+  "language": "asp",
+  "description": "Classic ASP pages and includes: Request collections, ADODB (Execute, Recordset.Open, CommandText), Response.Write / <%= %>, Response.Redirect, Execute/Eval, WScript.Shell, FileSystemObject, ServerXMLHTTP, Session.",
+  "detect": {
+    "any": [
+      "*.asp",
+      "global.asa"
+    ]
+  },
+  "sinks": {
+    "response.redirect": "Redirect",
+    "server.execute": "Dynamic include",
+    "server.transfer": "Dynamic include",
+    "eval": "Code execution",
+    "execute": "Code execution",
+    "executeglobal": "Code execution",
+    "getref": "Dynamic call",
+    "response.addheader": "Header / cookie output",
+    "response.binarywrite": "Output (echo/print)",
+    "rnd": "Weak randomness",
+    "server.mappath": "File read"
+  },
+  "sink_methods": {
+    "execute": [
+      [
+        "Raw SQL call",
+        "(conn|cn|db|cmd|connection|adodb|objconn|dbconn|cnn)"
+      ],
+      [
+        "Code execution",
+        "(engine|script)"
+      ]
+    ],
+    "open": [
+      [
+        "Raw SQL call",
+        "(rs|recordset|objrs|rst)"
+      ],
+      [
+        "Outbound HTTP (unvalidated)",
+        "(xmlhttp|http|xhr|xml)"
+      ],
+      [
+        "File read",
+        "(stream|stm)"
+      ]
+    ],
+    "run": [
+      [
+        "Command execution",
+        "(shell|wsh|objshell|wscript)"
+      ]
+    ],
+    "exec": [
+      [
+        "Command execution",
+        "(shell|wsh|objshell|wscript)"
+      ]
+    ],
+    "opentextfile": [
+      [
+        "File read",
+        ""
+      ]
+    ],
+    "createtextfile": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "deletefile": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "copyfile": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "movefile": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "deletefolder": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "createfolder": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "loadfromfile": [
+      [
+        "File read",
+        ""
+      ]
+    ],
+    "savetofile": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "saveas": [
+      [
+        "File write / delete / move",
+        ""
+      ]
+    ],
+    "send": [
+      [
+        "Outbound HTTP (unvalidated)",
+        "(xmlhttp|http|xhr)"
+      ],
+      [
+        "Mail",
+        "(mail|cdo|msg)"
+      ]
+    ],
+    "loadxml": [
+      [
+        "XML parsing",
+        ""
+      ]
+    ],
+    "load": [
+      [
+        "XML parsing",
+        "(xml|dom|doc)"
+      ]
+    ],
+    "selectnodes": [
+      [
+        "XPath query",
+        ""
+      ]
+    ],
+    "selectsinglenode": [
+      [
+        "XPath query",
+        ""
+      ]
+    ]
+  },
+  "new_sinks": {
+    "wscript.shell": "Command execution",
+    "scripting.filesystemobject": "File read",
+    "msxml2.serverxmlhttp": "Outbound HTTP (unvalidated)",
+    "msxml2.serverxmlhttp.6.0": "Outbound HTTP (unvalidated)",
+    "winhttp.winhttprequest.5.1": "Outbound HTTP (unvalidated)",
+    "adodb.stream": "File read",
+    "cdo.message": "Mail",
+    "persits.upload": "File write / delete / move"
+  },
+  "sink_args": {
+    "Raw SQL call": [
+      0
+    ],
+    "Command execution": [
+      0
+    ],
+    "Code execution": [
+      0
+    ],
+    "Redirect": [
+      0
+    ],
+    "File read": [
+      0
+    ],
+    "File write / delete / move": [
+      0,
+      1
+    ],
+    "Outbound HTTP (unvalidated)": [
+      0,
+      1
+    ],
+    "Dynamic include": [
+      0
+    ],
+    "XPath query": [
+      0
+    ],
+    "XML parsing": [
+      0
+    ]
+  },
+  "sanitizers": [
+    "server.htmlencode",
+    "server.urlencode",
+    "server.urlpathencode",
+    "cint",
+    "clng",
+    "cdbl",
+    "csng",
+    "cbool",
+    "ccur",
+    "cbyte",
+    "int",
+    "fix",
+    "abs",
+    "escape",
+    "htmlencode",
+    "sqlsafe",
+    "sqlencode",
+    "safesql",
+    "cleansql",
+    "sanitize"
+  ],
+  "output_escapers": [
+    "server.htmlencode",
+    "htmlencode",
+    "cint",
+    "clng",
+    "cdbl",
+    "cbool",
+    "int",
+    "fix"
+  ],
+  "sql_safe": [
+    "cint",
+    "clng",
+    "cdbl",
+    "csng",
+    "cbool",
+    "ccur",
+    "int",
+    "fix",
+    "Replace quote",
+    "sqlsafe",
+    "sqlencode",
+    "safesql",
+    "cleansql"
+  ],
+  "kill_funcs": [
+    "isnumeric",
+    "isdate",
+    "isempty",
+    "len",
+    "instr"
+  ],
+  "guards": [
+    "checklogin",
+    "checkauth",
+    "requirelogin",
+    "isadmin",
+    "isloggedin",
+    "checkadmin",
+    "checksession",
+    "checkpermission"
+  ],
+  "guard_regex": "^(is_?(admin|logged_?in|authenticated|authori[sz]ed)|check_?(auth\\w*|perm\\w*|access\\w*|login|admin|session|user|right\\w*|role\\w*)|verify_?(user|login|token)|require_?(login|auth\\w*|admin)|has_?(perm\\w*|right\\w*|access|role))$",
+  "login_guard_regex": "(login|session|auth)",
+  "nonce_guard_regex": "(token|csrf)",
+  "entry_exclude_regex": "(^|/)(_?includes?|inc|lib|tests?|backup|old|aspnet_client)(/|$)",
+  "key_function_regex": "(token|passw|pwd|hash|secret|crypt|session|cookie|login|random)",
+  "texts": {
+    "sql_hint": "ADODB queries (conn.Execute, Recordset.Open, Command.CommandText) whose SQL text includes a value with no CInt/CLng, Replace(x, \"'\", \"''\") or similar seen on it.",
+    "output_hint": "Response.Write and <%= %> of a value with no Server.HTMLEncode seen on it; the context comes from the HTML before the value.",
+    "redirect_hint": "Response.Redirect targets built from Request values are open redirects unless checked.",
+    "sanitiser_caveat": "for example Server.HTMLEncode before SQL"
+  }
+}

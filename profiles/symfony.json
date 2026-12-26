@@ -1,0 +1,184 @@
+{
+  "name": "Symfony",
+  "language": "php",
+  "extends": "php",
+  "description": "Symfony applications and components: routes (YAML/PHP config and #[Route] attributes), security.yaml access_control and firewalls, #[IsGranted], controllers, event subscribers, Twig and Doctrine.",
+  "detect": {
+    "files": [
+      "bin/console",
+      "config/bundles.php"
+    ],
+    "any": [
+      "config/packages/security.yaml",
+      "symfony.lock"
+    ]
+  },
+  "guard_methods": [
+    "isgranted",
+    "denyaccessunlessgranted",
+    "getuser",
+    "isauthenticated",
+    "iscsrftokenvalid",
+    "vote",
+    "voteonattribute",
+    "decide"
+  ],
+  "cap_guards": {
+    "isgranted": 0,
+    "denyaccessunlessgranted": 0
+  },
+  "nonce_guard_regex": "(csrf|iscsrftokenvalid)",
+  "login_guard_regex": "^(getuser|isauthenticated)$",
+  "cap_prefix_labels": {
+    "ROLE_ADMIN": "administrator role",
+    "ROLE_SUPER_ADMIN": "super administrator role",
+    "ROLE_USER": "any logged-in user",
+    "IS_AUTHENTICATED": "any logged-in user",
+    "PUBLIC_ACCESS": "anyone"
+  },
+  "sink_methods": {
+    "createquery": [
+      "Raw SQL call",
+      ""
+    ],
+    "createnativequery": [
+      "Raw SQL call",
+      ""
+    ],
+    "executequery": [
+      "Raw SQL call",
+      ""
+    ],
+    "executestatement": [
+      "Raw SQL call",
+      ""
+    ],
+    "andwhere": [
+      "Raw SQL call",
+      "(qb|querybuilder|builder|query)"
+    ],
+    "orwhere": [
+      "Raw SQL call",
+      "(qb|querybuilder|builder|query)"
+    ],
+    "where": [
+      "Raw SQL call",
+      "(qb|querybuilder|builder)"
+    ],
+    "orderby": [
+      "Raw SQL call",
+      "(qb|querybuilder|builder)"
+    ],
+    "addorderby": [
+      "Raw SQL call",
+      "(qb|querybuilder|builder)"
+    ],
+    "having": [
+      "Raw SQL call",
+      "(qb|querybuilder|builder)"
+    ],
+    "groupby": [
+      "Raw SQL call",
+      "(qb|querybuilder|builder)"
+    ],
+    "redirect": [
+      "Redirect",
+      ""
+    ],
+    "createtemplate": [
+      "Template from string",
+      "twig"
+    ],
+    "render": [
+      "Template from string",
+      "(createtemplate|template\\(\\))"
+    ],
+    "deserialize": [
+      "Deserialisation",
+      "serializer"
+    ],
+    "denormalize": [
+      "Deserialisation",
+      "(serializer|normalizer)"
+    ]
+  },
+  "new_sinks": {
+    "process": "Command execution",
+    "redirectresponse": "Redirect",
+    "expressionlanguage": "Code execution",
+    "yaml": "Deserialisation"
+  },
+  "sinks": {
+    "yaml::parse": "Deserialisation",
+    "yaml::parsefile": "Deserialisation",
+    "process::fromshellcommandline": "Command execution",
+    "expression::evaluate": "Code execution"
+  },
+  "hook_fire_methods": {
+    "dispatch": [
+      "action",
+      1,
+      "",
+      "(eventdispatcher|event_dispatcher|dispatcher)"
+    ]
+  },
+  "sql_safe": [
+    "->setparameter",
+    "->setparameters",
+    "->expr"
+  ],
+  "sanitizer_methods": [
+    "setparameter",
+    "setparameters",
+    "escape"
+  ],
+  "entry_exclude_regex": "(^|/)(vendor|tests?|var|public/bundles)/",
+  "subsystems": [
+    [
+      "Third-party libraries",
+      "^vendor/"
+    ],
+    [
+      "Tests",
+      "^tests/"
+    ],
+    [
+      "Controllers",
+      "^src/Controller/"
+    ],
+    [
+      "Security",
+      "^src/Security/"
+    ],
+    [
+      "Entities & repositories",
+      "^src/(Entity|Repository)/"
+    ],
+    [
+      "Event subscribers",
+      "^src/(EventSubscriber|EventListener)/"
+    ],
+    [
+      "Templates",
+      "^templates/"
+    ],
+    [
+      "Configuration",
+      "^config/"
+    ],
+    [
+      "Application code",
+      "^src/"
+    ],
+    [
+      "Public web root",
+      "^public/"
+    ]
+  ],
+  "hooks_label": "Events",
+  "texts": {
+    "redirect_hint": "redirect()/RedirectResponse targets. Symfony does not restrict redirect hosts; check where each target comes from.",
+    "sanitiser_caveat": "for example HTML escaping before DQL"
+  },
+  "request_param_attr_regex": "^(?:[\\w\\\\]*\\\\)?(MapQueryParameter|MapRequestPayload|MapQueryString|MapUploadedFile|MapRequestHeader)\\b"
+}

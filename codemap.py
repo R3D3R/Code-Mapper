@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Code-Mapper: build a self-contained HTML map of a codebase for security research.
+
+  python3 codemap.py <source-folder> [options]
+
+The source is only read and parsed: nothing in it is executed. PHP needs php-cli (8.0+) on PATH;
+Python, C#/.NET, classic ASP and JavaScript are handled in Python (standard library only).
+Every path in the output is relative to <source-folder>, so the map can be shared and used with any
+copy of the same release.
+"""
+import argparse
+import os
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from codemapper import core, profile  # noqa: E402
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog='codemap.py', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('source', nargs='?', help='folder with the code to map')
+    ap.add_argument('-p', '--profile', action='append', default=[], metavar='NAME',
+                    help='framework profile to use (repeatable). Default: detected from the source. See --list-profiles.')
+    ap.add_argument('--also-detect', action='store_true', help='with --profile, also add any profiles detected automatically')
+    ap.add_argument('-x', '--extra-profile', action='append', default=[], metavar='FILE.json',
+                    help='your own profile file, merged on top (add sinks, sanitisers, checks, include constants ...)')
+    ap.add_argument('-o', '--out', metavar='FILE.html', help='output file (default: <name>[-<version>]-code-map.html in the current folder)')
+    ap.add_argument('-n', '--name', help='project name shown in the map (default: the folder name)')
+    ap.add_argument('-V', '--version-label', dest='version', help='release label (default: read from the source when the framework allows)')
+    ap.add_argument('-e', '--exclude', action='append', default=[], metavar='PATH',
+                    help='leave out a path or glob (repeatable), relative to the source folder, e.g. -e tests -e "*/fixtures/*"')
+    ap.add_argument('-q', '--quiet', action='store_true')
+    ap.add_argument('--list-profiles', action='store_true', help='list available profiles and exit')
+    a = ap.parse_args(argv)
+
+    if a.list_profiles:
+        for n, p in profile.available().items():
+            print('%-14s %-8s %s' % (n, p.get('language', ''), p.get('description', '')))
+        return 0
+    if not a.source or not os.path.isdir(a.source):
+        ap.error('give the folder to map')
+    known = profile.available()
+    for p in a.profile:
+        if p not in known:
+            ap.error('unknown profile %r (see --list-profiles)' % p)
+    t0 = time.time()
+    log = (lambda *x: None) if a.quiet else (lambda *x: print('[codemap]', *x, file=sys.stderr))
+    res = core.run(a.source, {'profiles': a.profile, 'auto': a.also_detect, 'extra_profiles': a.extra_profile, 'out': a.out,
+                              'name': a.name, 'version': a.version, 'log': log, 'exclude': a.exclude})
+    if not a.quiet:
+        print('languages :', ', '.join(core.LANG_NAMES.get(x, x) for x in res['langs']) or '-')
+        print('frameworks:', ', '.join(res['frameworks']) or 'generic')
+        for k, v in res['totals'].items():
+            print('  %-28s %s' % (k, v))
+        print('checks:')
+        for c in res['checks']:
+            print('  %-90s %s / %s' % (c[0][:90], c[1], c[2]))
+        if res['unresolved_steps']:
+            print('unresolved flowchart steps:', ', '.join(res['unresolved_steps']))
+        print('wrote %s (%.1f MB) in %.0fs' % (res['out'], res['size'] / 1e6, time.time() - t0))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

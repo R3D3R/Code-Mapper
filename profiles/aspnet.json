@@ -1,0 +1,23 @@
+{
+  "name": "ASP.NET",
+  "language": "cs",
+  "extends": "csharp",
+  "description": "ASP.NET Core (MVC, Web API, Razor Pages, minimal APIs, SignalR, gRPC) and ASP.NET Framework (MVC 5, Web API 2, Web Forms, .ashx handlers, .asmx and WCF services).",
+  "detect": {
+    "any": [
+      "*.csproj",
+      "*.sln",
+      "Global.asax",
+      "Web.config",
+      "web.config",
+      "Program.cs",
+      "Startup.cs"
+    ],
+    "content": [
+      [
+        "*.csproj",
+        "Microsoft.(NET.Sdk.Web|AspNetCore)|System.Web"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,628 @@
+{
+  "name": "Generic Python",
+  "language": "py",
+  "description": "Python built-ins and widely used libraries (subprocess, pickle, yaml, requests, sqlite/DB-API, Jinja2, lxml ...). Every Python framework profile extends this one.",
+  "request_attr_regex": "(^|\\.)(request|req|self\\.request)\\.(args|form|values|json|files|cookies|headers|data|GET|POST|COOKIES|FILES|META|body|query_params|path_params|query_string|full_path|url|path|stream|environ|get_json|get_data|query|match_info|content|text|raw_body|get_full_path|build_absolute_uri|remote_addr|host|referrer|user_agent|form_data)$",
+  "request_functions": {
+    "input": "stdin",
+    "sys.stdin.read": "stdin",
+    "flask.request.get_json": "request.get_json"
+  },
+  "request_getters": [
+    "get",
+    "getlist",
+    "get_json",
+    "get_data",
+    "getvalue",
+    "getfirst",
+    "getall",
+    "json",
+    "body",
+    "form",
+    "query_params",
+    "stream",
+    "read",
+    "items",
+    "dict",
+    "to_dict",
+    "keys",
+    "values",
+    "pop"
+  ],
+  "request_casts": {
+    "getint": "int cast"
+  },
+  "guards": [
+    "login_required",
+    "permission_required",
+    "user_passes_test",
+    "staff_member_required",
+    "superuser_required",
+    "jwt_required",
+    "roles_required",
+    "roles_accepted",
+    "auth_required",
+    "fresh_login_required",
+    "csrf_protect",
+    "verify_jwt_in_request",
+    "require_permission",
+    "permission_classes",
+    "has_permission",
+    "has_object_permission",
+    "check_object_permissions",
+    "check_permissions"
+  ],
+  "guard_methods": [
+    "has_perm",
+    "has_perms",
+    "has_module_perms",
+    "check_password",
+    "has_permission",
+    "has_object_permission",
+    "check_object_permissions",
+    "check_permissions",
+    "is_authenticated",
+    "is_superuser",
+    "login_required",
+    "verify",
+    "validate_csrf",
+    "check_token"
+  ],
+  "guard_regex": "^(is_?(admin|logged_?in|authenticated|authori[sz]ed|allowed|granted|superuser|staff|owner|member)|check_?(auth\\w*|perm\\w*|access\\w*|acl|csrf\\w*|token|login|role\\w*|scope\\w*|owner\\w*)|verify_?(csrf\\w*|token|signature|jwt\\w*|password|request)|validate_?(csrf\\w*|token)|has_?(perm\\w*|role\\w*|access|scope\\w*|any_?role)|require_?(login|auth\\w*|admin|perm\\w*|role\\w*|scope\\w*)|ensure_?(auth\\w*|logged\\w*|perm\\w*|admin)|authori[sz]e\\w*|can_\\w+|login_required|permission_required|roles?_required|admin_required|auth_required|token_required|api_key_required)$",
+  "guard_attr_regex": "^(is_authenticated|is_staff|is_superuser|is_anonymous|is_admin)$",
+  "guard_decorator_regex": "(login_required|permission_required|roles?_required|user_passes_test|staff_member_required|superuser_required|jwt_required|auth_required|token_required|admin_required|csrf_protect|permission_classes|requires_auth|authenticated)",
+  "nonce_guard_regex": "(csrf|validate_csrf|csrf_protect)",
+  "login_guard_regex": "(login_required|is_authenticated|is_anonymous|jwt_required|auth_required|token_required|verify_jwt|current_user)",
+  "sinks": {
+    "eval": "Code execution",
+    "exec": "Code execution",
+    "compile": "Code execution",
+    "builtins.eval": "Code execution",
+    "builtins.exec": "Code execution",
+    "code.interact": "Code execution",
+    "execfile": "Code execution",
+    "os.system": "Command execution",
+    "os.popen": "Command execution",
+    "os.popen2": "Command execution",
+    "os.popen3": "Command execution",
+    "os.spawnl": "Command execution",
+    "os.spawnlp": "Command execution",
+    "os.spawnv": "Command execution",
+    "os.spawnvp": "Command execution",
+    "os.execl": "Command execution",
+    "os.execlp": "Command execution",
+    "os.execv": "Command execution",
+    "os.execvp": "Command execution",
+    "os.execve": "Command execution",
+    "subprocess.call": "Command execution",
+    "subprocess.run": "Command execution",
+    "subprocess.popen": "Command execution",
+    "subprocess.check_call": "Command execution",
+    "subprocess.check_output": "Command execution",
+    "subprocess.getoutput": "Command execution",
+    "subprocess.getstatusoutput": "Command execution",
+    "commands.getoutput": "Command execution",
+    "commands.getstatusoutput": "Command execution",
+    "pty.spawn": "Command execution",
+    "asyncio.create_subprocess_shell": "Command execution",
+    "asyncio.create_subprocess_exec": "Command execution",
+    "paramiko.sshclient.exec_command": "Command execution",
+    "fabric.api.local": "Command execution",
+    "fabric.api.run": "Command execution",
+    "sh.command": "Command execution",
+    "pickle.loads": "Deserialisation",
+    "pickle.load": "Deserialisation",
+    "cpickle.loads": "Deserialisation",
+    "cpickle.load": "Deserialisation",
+    "_pickle.loads": "Deserialisation",
+    "dill.loads": "Deserialisation",
+    "dill.load": "Deserialisation",
+    "marshal.loads": "Deserialisation",
+    "marshal.load": "Deserialisation",
+    "shelve.open": "Deserialisation",
+    "yaml.load": "Deserialisation",
+    "yaml.unsafe_load": "Deserialisation",
+    "yaml.load_all": "Deserialisation",
+    "yaml.full_load": "Deserialisation",
+    "jsonpickle.decode": "Deserialisation",
+    "joblib.load": "Deserialisation",
+    "numpy.load": "Deserialisation",
+    "torch.load": "Deserialisation",
+    "pandas.read_pickle": "Deserialisation",
+    "cloudpickle.loads": "Deserialisation",
+    "open": "File read",
+    "io.open": "File read",
+    "codecs.open": "File read",
+    "os.open": "File read",
+    "flask.send_file": "File read",
+    "flask.send_from_directory": "File read",
+    "django.http.fileresponse": "File read",
+    "fileresponse": "File read",
+    "os.listdir": "File read",
+    "os.scandir": "File read",
+    "glob.glob": "File read",
+    "linecache.getline": "File read",
+    "os.remove": "File write / delete / move",
+    "os.unlink": "File write / delete / move",
+    "os.rename": "File write / delete / move",
+    "os.replace": "File write / delete / move",
+    "os.makedirs": "File write / delete / move",
+    "os.mkdir": "File write / delete / move",
+    "os.rmdir": "File write / delete / move",
+    "os.removedirs": "File write / delete / move",
+    "os.chmod": "File write / delete / move",
+    "os.chown": "File write / delete / move",
+    "os.symlink": "File write / delete / move",
+    "os.link": "File write / delete / move",
+    "shutil.rmtree": "File write / delete / move",
+    "shutil.move": "File write / delete / move",
+    "shutil.copy": "File write / delete / move",
+    "shutil.copy2": "File write / delete / move",
+    "shutil.copyfile": "File write / delete / move",
+    "shutil.copytree": "File write / delete / move",
+    "tempfile.mktemp": "File write / delete / move",
+    "tarfile.open": "Archive extraction",
+    "zipfile.zipfile": "Archive extraction",
+    "shutil.unpack_archive": "Archive extraction",
+    "requests.get": "Outbound HTTP (unvalidated)",
+    "requests.post": "Outbound HTTP (unvalidated)",
+    "requests.put": "Outbound HTTP (unvalidated)",
+    "requests.patch": "Outbound HTTP (unvalidated)",
+    "requests.delete": "Outbound HTTP (unvalidated)",
+    "requests.head": "Outbound HTTP (unvalidated)",
+    "requests.request": "Outbound HTTP (unvalidated)",
+    "requests.session": "Outbound HTTP (unvalidated)",
+    "urllib.request.urlopen": "Outbound HTTP (unvalidated)",
+    "urllib.request.request": "Outbound HTTP (unvalidated)",
+    "urllib.urlopen": "Outbound HTTP (unvalidated)",
+    "urllib2.urlopen": "Outbound HTTP (unvalidated)",
+    "urllib2.request": "Outbound HTTP (unvalidated)",
+    "httpx.get": "Outbound HTTP (unvalidated)",
+    "httpx.post": "Outbound HTTP (unvalidated)",
+    "httpx.request": "Outbound HTTP (unvalidated)",
+    "httpx.stream": "Outbound HTTP (unvalidated)",
+    "http.client.httpconnection": "Outbound HTTP (unvalidated)",
+    "http.client.httpsconnection": "Outbound HTTP (unvalidated)",
+    "aiohttp.request": "Outbound HTTP (unvalidated)",
+    "pycurl.curl": "Outbound HTTP (unvalidated)",
+    "socket.create_connection": "Outbound HTTP (unvalidated)",
+    "smtplib.smtp": "Outbound HTTP (unvalidated)",
+    "flask.redirect": "Redirect",
+    "django.shortcuts.redirect": "Redirect",
+    "django.http.httpresponseredirect": "Redirect",
+    "django.http.httpresponsepermanentredirect": "Redirect",
+    "httpresponseredirect": "Redirect",
+    "httpresponsepermanentredirect": "Redirect",
+    "starlette.responses.redirectresponse": "Redirect",
+    "fastapi.responses.redirectresponse": "Redirect",
+    "redirectresponse": "Redirect",
+    "werkzeug.utils.redirect": "Redirect",
+    "redirect": "Redirect",
+    "flask.render_template_string": "Template from string",
+    "render_template_string": "Template from string",
+    "jinja2.template": "Template from string",
+    "jinja2.environment.from_string": "Template from string",
+    "django.template.template": "Template from string",
+    "mako.template.template": "Template from string",
+    "string.template": "Template from string",
+    "tornado.template.template": "Template from string",
+    "chevron.render": "Template from string",
+    "markupsafe.markup": "Markup marked safe",
+    "flask.markup": "Markup marked safe",
+    "jinja2.markup": "Markup marked safe",
+    "django.utils.safestring.mark_safe": "Markup marked safe",
+    "mark_safe": "Markup marked safe",
+    "safestring.mark_safe": "Markup marked safe",
+    "django.utils.html.format_html": "Markup marked safe",
+    "django.http.httpresponse": "Output (response body)",
+    "httpresponse": "Output (response body)",
+    "flask.make_response": "Output (response body)",
+    "make_response": "Output (response body)",
+    "flask.response": "Output (response body)",
+    "starlette.responses.htmlresponse": "Output (response body)",
+    "fastapi.responses.htmlresponse": "Output (response body)",
+    "htmlresponse": "Output (response body)",
+    "web.response": "Output (response body)",
+    "xml.etree.elementtree.parse": "XML parsing",
+    "xml.etree.elementtree.fromstring": "XML parsing",
+    "xml.etree.elementtree.xml": "XML parsing",
+    "xml.etree.celementtree.parse": "XML parsing",
+    "xml.etree.celementtree.fromstring": "XML parsing",
+    "lxml.etree.parse": "XML parsing",
+    "lxml.etree.fromstring": "XML parsing",
+    "lxml.etree.xml": "XML parsing",
+    "lxml.etree.xmlparser": "XML parsing",
+    "xml.dom.minidom.parse": "XML parsing",
+    "xml.dom.minidom.parsestring": "XML parsing",
+    "xml.sax.parse": "XML parsing",
+    "xml.sax.parsestring": "XML parsing",
+    "xml.dom.pulldom.parse": "XML parsing",
+    "xmlrpc.client.loads": "XML parsing",
+    "getattr": "Dynamic call",
+    "setattr": "Dynamic call",
+    "delattr": "Dynamic call",
+    "__import__": "Dynamic call",
+    "importlib.import_module": "Dynamic call",
+    "importlib.__import__": "Dynamic call",
+    "globals": "Dynamic call",
+    "locals": "Dynamic call",
+    "operator.attrgetter": "Dynamic call",
+    "operator.methodcaller": "Dynamic call",
+    "sqlalchemy.text": "Raw SQL call",
+    "sqlalchemy.sql.text": "Raw SQL call",
+    "text": "Raw SQL call",
+    "django.db.models.expressions.rawsql": "Raw SQL call",
+    "rawsql": "Raw SQL call",
+    "random.random": "Weak randomness",
+    "random.randint": "Weak randomness",
+    "random.choice": "Weak randomness",
+    "random.choices": "Weak randomness",
+    "random.randrange": "Weak randomness",
+    "random.shuffle": "Weak randomness",
+    "random.sample": "Weak randomness",
+    "random.getrandbits": "Weak randomness",
+    "random.uniform": "Weak randomness",
+    "hashlib.md5": "Weak hash",
+    "hashlib.sha1": "Weak hash",
+    "md5.new": "Weak hash",
+    "sha.new": "Weak hash",
+    "django.core.mail.send_mail": "Mail",
+    "send_mail": "Mail",
+    "smtplib.smtp.sendmail": "Mail",
+    "ldap.initialize": "LDAP query",
+    "ssl._create_unverified_context": "TLS verification disabled",
+    "urllib3.disable_warnings": "TLS verification disabled",
+    "os.environ.update": "Environment / config change",
+    "os.putenv": "Environment / config change",
+    "response.set_cookie": "Header / cookie output",
+    "set_cookie": "Header / cookie output"
+  },
+  "sink_methods": {
+    "execute": [
+      "Raw SQL call",
+      "(cursor|cur|conn|connection|db|session|engine|^c$|database|tx|transaction)"
+    ],
+    "executemany": [
+      "Raw SQL call",
+      ""
+    ],
+    "executescript": [
+      "Raw SQL call",
+      ""
+    ],
+    "exec_driver_sql": [
+      "Raw SQL call",
+      ""
+    ],
+    "raw": [
+      "Raw SQL call",
+      "(objects|manager|queryset|qs)"
+    ],
+    "extra": [
+      "Raw SQL call",
+      "(objects|queryset|qs)"
+    ],
+    "from_statement": [
+      "Raw SQL call",
+      ""
+    ],
+    "filter_by_raw": [
+      "Raw SQL call",
+      ""
+    ],
+    "from_string": [
+      "Template from string",
+      "(env|environment|jinja)"
+    ],
+    "render_template_string": [
+      "Template from string",
+      ""
+    ],
+    "extractall": [
+      "Archive extraction",
+      ""
+    ],
+    "extract": [
+      "Archive extraction",
+      "(tar|zip|archive)"
+    ],
+    "write_text": [
+      "File write / delete / move",
+      ""
+    ],
+    "write_bytes": [
+      "File write / delete / move",
+      ""
+    ],
+    "unlink": [
+      "File write / delete / move",
+      "(path|p|file)"
+    ],
+    "rmdir": [
+      "File write / delete / move",
+      "(path|p)"
+    ],
+    "save": [
+      "File write / delete / move",
+      "(file|upload|storage|f)$"
+    ],
+    "read_text": [
+      "File read",
+      ""
+    ],
+    "read_bytes": [
+      "File read",
+      ""
+    ],
+    "search_s": [
+      "LDAP query",
+      ""
+    ],
+    "search": [
+      "LDAP query",
+      "ldap"
+    ],
+    "search_ext_s": [
+      "LDAP query",
+      ""
+    ],
+    "loads": [
+      "Deserialisation",
+      "(pickle|yaml|marshal|dill|jsonpickle)"
+    ],
+    "load": [
+      "Deserialisation",
+      "(pickle|yaml|marshal|dill)"
+    ],
+    "urlopen": [
+      "Outbound HTTP (unvalidated)",
+      ""
+    ],
+    "get": [
+      "Outbound HTTP (unvalidated)",
+      "(requests|session|client|http|httpx|s)$"
+    ],
+    "post": [
+      "Outbound HTTP (unvalidated)",
+      "(requests|session|client|http|httpx|s)$"
+    ],
+    "request": [
+      "Outbound HTTP (unvalidated)",
+      "(session|client|http|pool)"
+    ],
+    "send_file": [
+      "File read",
+      ""
+    ],
+    "set_cookie": [
+      "Header / cookie output",
+      ""
+    ],
+    "redirect": [
+      "Redirect",
+      ""
+    ],
+    "xpath": [
+      "XPath query",
+      ""
+    ],
+    "find": [
+      "XPath query",
+      "(tree|root|etree|xml)"
+    ],
+    "system": [
+      "Command execution",
+      "os"
+    ],
+    "communicate": [
+      "Command execution",
+      "proc"
+    ],
+    "exec_command": [
+      "Command execution",
+      "(ssh|client)"
+    ]
+  },
+  "sink_args": {
+    "Raw SQL call": [
+      0
+    ],
+    "Command execution": [
+      0
+    ],
+    "Code execution": [
+      0
+    ],
+    "Deserialisation": [
+      0
+    ],
+    "File read": [
+      0
+    ],
+    "File write / delete / move": [
+      0,
+      1
+    ],
+    "Outbound HTTP (unvalidated)": [
+      0
+    ],
+    "Redirect": [
+      0
+    ],
+    "Template from string": [
+      0
+    ],
+    "Markup marked safe": [
+      0
+    ],
+    "XML parsing": [
+      0
+    ],
+    "Dynamic call": [
+      0,
+      1
+    ],
+    "Output (response body)": [
+      0
+    ],
+    "Archive extraction": [
+      0,
+      1
+    ],
+    "LDAP query": [
+      0,
+      1,
+      2
+    ],
+    "XPath query": [
+      0
+    ]
+  },
+  "sanitizers": [
+    "html.escape",
+    "cgi.escape",
+    "markupsafe.escape",
+    "flask.escape",
+    "escape",
+    "django.utils.html.escape",
+    "conditional_escape",
+    "django.utils.html.conditional_escape",
+    "bleach.clean",
+    "shlex.quote",
+    "pipes.quote",
+    "os.path.basename",
+    "werkzeug.utils.secure_filename",
+    "secure_filename",
+    "urllib.parse.quote",
+    "urllib.parse.quote_plus",
+    "quote",
+    "quote_plus",
+    "uuid.uuid",
+    "re.escape",
+    "json.dumps",
+    "hashlib.sha256",
+    "hashlib.sha512",
+    "hmac.new",
+    "django.utils.html.strip_tags",
+    "strip_tags",
+    "slugify",
+    "django.utils.text.slugify",
+    "ipaddress.ip_address",
+    "escape_filter_chars",
+    "ldap.filter.escape_filter_chars",
+    "ldap3.utils.conv.escape_filter_chars",
+    "defusedxml.elementtree.fromstring",
+    "sqlalchemy.bindparam",
+    "psycopg2.sql.identifier",
+    "psycopg2.sql.literal",
+    "sql.identifier",
+    "sql.literal"
+  ],
+  "sanitizer_methods": [
+    "escape",
+    "quote",
+    "mogrify",
+    "bindparams",
+    "clean",
+    "is_valid",
+    "full_clean",
+    "cleaned_data"
+  ],
+  "output_escapers": [
+    "html.escape",
+    "markupsafe.escape",
+    "flask.escape",
+    "escape",
+    "conditional_escape",
+    "bleach.clean",
+    "json.dumps",
+    "int cast",
+    "strip_tags",
+    "->escape",
+    "->clean"
+  ],
+  "kill_funcs": [
+    "len",
+    "isinstance",
+    "hasattr",
+    "callable",
+    "bool",
+    "any",
+    "all",
+    "hmac.compare_digest",
+    "secrets.compare_digest",
+    "os.path.exists",
+    "os.path.isfile",
+    "os.path.isdir",
+    "url_has_allowed_host_and_scheme",
+    "is_safe_url",
+    "django.utils.http.url_has_allowed_host_and_scheme",
+    "re.match",
+    "re.fullmatch",
+    "re.search",
+    "str.isdigit",
+    "check_password",
+    "check_password_hash"
+  ],
+  "store_subscript_regex": "(^|\\.)(session|cache)$",
+  "store_read": {
+    "django.core.cache.cache.get": [
+      "cache",
+      0
+    ],
+    "cache.get": [
+      "cache",
+      0
+    ]
+  },
+  "store_write": {
+    "django.core.cache.cache.set": [
+      "cache",
+      0,
+      1
+    ],
+    "cache.set": [
+      "cache",
+      0,
+      1
+    ]
+  },
+  "sql_safe": [
+    "int cast",
+    "->mogrify",
+    "sqlalchemy.bindparam",
+    "psycopg2.sql.identifier",
+    "sql.identifier",
+    "sql.literal",
+    "->quote"
+  ],
+  "sql_ignore_var_regex": "^V\\|(?:self\\.)?(?:table\\w*|\\w*_table|\\w*TABLE\\w*)$",
+  "route_decorator_regex": "\\.(route|get|post|put|patch|delete|head|options|api_route|websocket|view)\\(",
+  "view_param_regex": "^request$",
+  "untainted_params": [
+    "self",
+    "cls",
+    "request",
+    "req",
+    "db",
+    "session",
+    "background_tasks",
+    "response",
+    "context",
+    "info",
+    "args",
+    "kwargs",
+    "current_user",
+    "user"
+  ],
+  "controller_class_regex": "(View|ViewSet|Handler|Resource|Controller|Endpoint|APIView)$",
+  "controller_path_regex": "(^|/)(views?|handlers?|controllers?|endpoints?|routes?|api)(/|\\.py$)",
+  "entry_exclude_regex": "(^|/)(tests?|testing|test_\\w+\\.py|\\w+_test\\.py|conftest\\.py|migrations|venv|\\.venv|env|site-packages|node_modules|docs?|examples?|scripts?|build|dist)(/|$)",
+  "key_function_regex": "(token|csrf|passw|hash|secret|crypt|session|cookie|otp|totp|mfa|jwt|hmac|signature|signer|nonce|reset)",
+  "hooks_label": "Signals & events",
+  "texts": {
+    "sql_hint": "Queries whose SQL text includes a value with no parameter binding, quoting or integer cast seen on it (f-strings, % formatting, .format() and + concatenation are followed), plus ORDER BY / LIMIT / IN () clauses built from values.",
+    "sanitiser_caveat": "for example html.escape before SQL",
+    "output_hint": "Responses built from a value with no escaping seen. Templates with autoescaping (Jinja2 in Flask, Django templates) escape by default; mark_safe / Markup / |safe disable it."
+  }
+}

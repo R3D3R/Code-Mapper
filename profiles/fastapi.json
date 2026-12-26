@@ -1,0 +1,14 @@
+{
+  "name": "FastAPI",
+  "language": "py",
+  "extends": "python",
+  "description": "FastAPI and Starlette: path operations (@app.get …), APIRouter prefixes, include_router, Depends/Security dependencies, request parameters (Query, Path, Body, Form, File, Header, Cookie).",
+  "detect": {
+    "content": [
+      [
+        "*.py",
+        "^\\s*(from fastapi import|import fastapi\\b|from starlette)"
+      ]
+    ]
+  }
+}

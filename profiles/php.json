@@ -1,0 +1,828 @@
+{
+  "name": "Generic PHP",
+  "language": "php",
+  "description": "PHP built-ins and widely used conventions. Every PHP framework profile extends this one.",
+  "superglobals": [
+    "$_GET",
+    "$_POST",
+    "$_REQUEST",
+    "$_COOKIE",
+    "$_SERVER",
+    "$_FILES",
+    "$_ENV",
+    "$HTTP_RAW_POST_DATA"
+  ],
+  "store_superglobals": [
+    "$_SESSION"
+  ],
+  "request_functions": {
+    "getallheaders": "headers",
+    "apache_request_headers": "headers",
+    "getenv": "getenv",
+    "filter_input": "filter_input",
+    "filter_input_array": "filter_input"
+  },
+  "request_methods": [
+    {
+      "label": "request",
+      "recv": "(^|->|\\$)(request|req|httprequest|http_request|serverrequest|psrrequest)$|request\\(\\)$",
+      "methods": [
+        "get",
+        "input",
+        "query",
+        "post",
+        "all",
+        "only",
+        "except",
+        "cookie",
+        "header",
+        "headers",
+        "file",
+        "files",
+        "json",
+        "getcontent",
+        "content",
+        "server",
+        "variable",
+        "raw_variable",
+        "getparam",
+        "getparams",
+        "getparsedbody",
+        "getqueryparams",
+        "getcookieparams",
+        "getserverparams",
+        "getheader",
+        "getheaders",
+        "getheaderline",
+        "getuploadedfiles",
+        "getbody",
+        "getattribute",
+        "getpost",
+        "getquery",
+        "getvar",
+        "getint",
+        "getstring",
+        "getcmd",
+        "getraw",
+        "getbool",
+        "getfloat",
+        "getword",
+        "getalnum",
+        "getbase64",
+        "getarray",
+        "toarray",
+        "payload",
+        "string",
+        "str",
+        "integer",
+        "boolean",
+        "float",
+        "date",
+        "enum",
+        "collect",
+        "validated",
+        "safe",
+        "getrequesturi",
+        "getpathinfo",
+        "getclientip",
+        "fullurl",
+        "url",
+        "path"
+      ],
+      "san": {
+        "getint": "int cast",
+        "integer": "int cast",
+        "getbool": "int cast",
+        "boolean": "int cast",
+        "getfloat": "int cast",
+        "float": "int cast",
+        "getcmd": "filtered (cmd)",
+        "getword": "filtered (word)",
+        "getalnum": "filtered (alnum)",
+        "getbase64": "filtered (base64)",
+        "validated": "validated",
+        "safe": "validated"
+      }
+    },
+    {
+      "label": "request bag",
+      "recv": "(request|req|request\\(\\)|getrequest\\(\\))->(query|request|attributes|cookies|headers|files|server)$",
+      "methods": [
+        "get",
+        "all",
+        "getint",
+        "getalpha",
+        "getalnum",
+        "getdigits",
+        "getboolean",
+        "filter",
+        "keys",
+        "getiterator"
+      ],
+      "san": {
+        "getint": "int cast",
+        "getdigits": "filtered (digits)",
+        "getalpha": "filtered (alpha)",
+        "getalnum": "filtered (alnum)",
+        "getboolean": "int cast"
+      }
+    },
+    {
+      "label": "input",
+      "recv": "(^|->|\\$)input$|getinput\\(\\)$",
+      "methods": [
+        "get",
+        "getint",
+        "getuint",
+        "getstring",
+        "getcmd",
+        "getraw",
+        "getvar",
+        "getarray",
+        "getbool",
+        "getfloat",
+        "getword",
+        "getalnum",
+        "getbase64",
+        "getpath",
+        "getusername",
+        "post",
+        "json",
+        "getmethod"
+      ],
+      "san": {
+        "getint": "int cast",
+        "getuint": "int cast",
+        "getbool": "int cast",
+        "getfloat": "int cast",
+        "getcmd": "filtered (cmd)",
+        "getword": "filtered (word)",
+        "getalnum": "filtered (alnum)",
+        "getbase64": "filtered (base64)",
+        "getpath": "filtered (path)",
+        "getusername": "filtered (username)"
+      }
+    }
+  ],
+  "not_callback_arg": [
+    "function_exists",
+    "class_exists",
+    "interface_exists",
+    "trait_exists",
+    "enum_exists",
+    "defined",
+    "method_exists",
+    "is_callable",
+    "property_exists"
+  ],
+  "guards": [],
+  "guard_methods": [],
+  "guard_regex": "^(is_?(admin|logged_?in|authenticated|authori[sz]ed|allowed|granted|super_?admin|moderator|owner|guest|anonymous)\\w*|check_?(auth\\w*|perm\\w*|access\\w*|acl\\w*|csrf\\w*|token|form_?key|login|capab\\w*|referr?er|nonce|admin|privilege\\w*|right\\w*|role\\w*|link_?hash)|verify_?(csrf\\w*|token|nonce|signature|request|form\\w*)|validate_?(csrf\\w*|token|nonce)|has_?(perm\\w*|role\\w*|access|capab\\w*|right\\w*|privilege\\w*|any_?role|ability)|can|cannot|can_?[a-z]\\w*|authori[sz]e\\w*|acl_?get\\w*|ensure_?(auth\\w*|logged\\w*|perm\\w*|admin)|require_?(login|auth\\w*|admin|perm\\w*|capab\\w*)|deny_?access\\w*|access_?check|csrf_?\\w*|isgranted|denyaccessunlessgranted|allows|denies|gate|middleware|checktoken)$",
+  "sinks": {
+    "unserialize": "Deserialisation",
+    "igbinary_unserialize": "Deserialisation",
+    "msgpack_unpack": "Deserialisation",
+    "yaml_parse": "Deserialisation",
+    "create_function": "Code execution",
+    "assert": "Code execution",
+    "exec": "Command execution",
+    "shell_exec": "Command execution",
+    "system": "Command execution",
+    "passthru": "Command execution",
+    "proc_open": "Command execution",
+    "popen": "Command execution",
+    "pcntl_exec": "Command execution",
+    "ssh2_exec": "Command execution",
+    "expect_popen": "Command execution",
+    "call_user_func": "Dynamic call",
+    "call_user_func_array": "Dynamic call",
+    "forward_static_call": "Dynamic call",
+    "forward_static_call_array": "Dynamic call",
+    "file_get_contents": "File read",
+    "fopen": "File read",
+    "readfile": "File read",
+    "file": "File read",
+    "parse_ini_file": "File read",
+    "highlight_file": "File read",
+    "show_source": "File read",
+    "exif_read_data": "File read",
+    "simplexml_load_file": "File read",
+    "scandir": "File read",
+    "glob": "File read",
+    "opendir": "File read",
+    "fpassthru": "File read",
+    "gzopen": "File read",
+    "file_put_contents": "File write / delete / move",
+    "fwrite": "File write / delete / move",
+    "fputs": "File write / delete / move",
+    "unlink": "File write / delete / move",
+    "rename": "File write / delete / move",
+    "copy": "File write / delete / move",
+    "move_uploaded_file": "File write / delete / move",
+    "rmdir": "File write / delete / move",
+    "mkdir": "File write / delete / move",
+    "chmod": "File write / delete / move",
+    "chown": "File write / delete / move",
+    "touch": "File write / delete / move",
+    "symlink": "File write / delete / move",
+    "link": "File write / delete / move",
+    "tempnam": "File write / delete / move",
+    "fputcsv": "File write / delete / move",
+    "curl_exec": "Outbound HTTP (unvalidated)",
+    "curl_init": "Outbound HTTP (unvalidated)",
+    "fsockopen": "Outbound HTTP (unvalidated)",
+    "pfsockopen": "Outbound HTTP (unvalidated)",
+    "stream_socket_client": "Outbound HTTP (unvalidated)",
+    "get_headers": "Outbound HTTP (unvalidated)",
+    "socket_connect": "Outbound HTTP (unvalidated)",
+    "simplexml_load_string": "XML parsing",
+    "xml_parse": "XML parsing",
+    "xml_parse_into_struct": "XML parsing",
+    "xml_parser_create": "XML parsing",
+    "xmlrpc_decode": "XML parsing",
+    "header": "Header / cookie output",
+    "setcookie": "Header / cookie output",
+    "setrawcookie": "Header / cookie output",
+    "header_remove": "Header / cookie output",
+    "redirect": "Redirect",
+    "mail": "Mail",
+    "mb_send_mail": "Mail",
+    "extract": "Variable extraction",
+    "parse_str": "Variable extraction",
+    "mb_parse_str": "Variable extraction",
+    "import_request_variables": "Variable extraction",
+    "mysqli_query": "Raw SQL call",
+    "mysqli_multi_query": "Raw SQL call",
+    "mysqli_real_query": "Raw SQL call",
+    "mysqli_prepare": "Raw SQL call",
+    "mysql_query": "Raw SQL call",
+    "mysql_db_query": "Raw SQL call",
+    "mysql_unbuffered_query": "Raw SQL call",
+    "pg_query": "Raw SQL call",
+    "pg_send_query": "Raw SQL call",
+    "pg_prepare": "Raw SQL call",
+    "sqlite_query": "Raw SQL call",
+    "sqlite_exec": "Raw SQL call",
+    "sqlsrv_query": "Raw SQL call",
+    "sqlsrv_prepare": "Raw SQL call",
+    "odbc_exec": "Raw SQL call",
+    "odbc_prepare": "Raw SQL call",
+    "db2_exec": "Raw SQL call",
+    "db2_prepare": "Raw SQL call",
+    "oci_parse": "Raw SQL call",
+    "ibase_query": "Raw SQL call",
+    "mssql_query": "Raw SQL call",
+    "cubrid_query": "Raw SQL call",
+    "db::raw": "Raw SQL call",
+    "db::select": "Raw SQL call",
+    "db::statement": "Raw SQL call",
+    "db::unprepared": "Raw SQL call",
+    "db::insert": "Raw SQL call",
+    "db::update": "Raw SQL call",
+    "db::delete": "Raw SQL call",
+    "db::selectone": "Raw SQL call",
+    "ldap_search": "LDAP query",
+    "ldap_list": "LDAP query",
+    "ldap_read": "LDAP query",
+    "ldap_bind": "LDAP query",
+    "putenv": "Environment / config change",
+    "ini_set": "Environment / config change",
+    "ini_alter": "Environment / config change",
+    "set_include_path": "Environment / config change",
+    "dl": "Environment / config change",
+    "preg_replace_callback": "Dynamic call",
+    "mb_ereg_replace": "Code execution",
+    "mb_eregi_replace": "Code execution",
+    "session_id": "Session handling",
+    "session_regenerate_id": "Session handling",
+    "mt_rand": "Weak randomness",
+    "rand": "Weak randomness",
+    "uniqid": "Weak randomness",
+    "lcg_value": "Weak randomness",
+    "str_shuffle": "Weak randomness",
+    "array_rand": "Weak randomness",
+    "shuffle": "Weak randomness",
+    "mt_srand": "Weak randomness",
+    "srand": "Weak randomness",
+    "mt_getrandmax": "Weak randomness",
+    "eval": "Code execution"
+  },
+  "sink_methods": {
+    "query": [
+      "Raw SQL call",
+      "(db|pdo|mysqli|sql|conn|database|dbh|link|connection|adodb|driver|wpdb|adapter)"
+    ],
+    "exec": [
+      "Raw SQL call",
+      "(db|pdo|mysqli|sql|conn|database|dbh|link|connection|adodb|driver|adapter)"
+    ],
+    "multi_query": [
+      "Raw SQL call",
+      ""
+    ],
+    "real_query": [
+      "Raw SQL call",
+      ""
+    ],
+    "prepare": [
+      "Raw SQL call",
+      "(db|pdo|mysqli|sql|conn|database|dbh|link|connection|adodb|driver|adapter)"
+    ],
+    "sql_query": [
+      "Raw SQL call",
+      ""
+    ],
+    "sql_query_limit": [
+      "Raw SQL call",
+      ""
+    ],
+    "sql_multi_insert": [
+      "Raw SQL call",
+      ""
+    ],
+    "execute": [
+      "Raw SQL call",
+      "(db|conn|adodb|database|dbh)$"
+    ],
+    "getall": [
+      "Raw SQL call",
+      "(db|conn|adodb)"
+    ],
+    "getone": [
+      "Raw SQL call",
+      "(db|conn|adodb)"
+    ],
+    "getrow": [
+      "Raw SQL call",
+      "(db|conn|adodb)"
+    ],
+    "unprepared": [
+      "Raw SQL call",
+      ""
+    ],
+    "statement": [
+      "Raw SQL call",
+      "(db|connection)"
+    ],
+    "raw": [
+      "Raw SQL call",
+      "(db|query|builder)"
+    ],
+    "whereraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "orwhereraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "selectraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "orderbyraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "havingraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "groupbyraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "fromraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "joinraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "createquery": [
+      "Raw SQL call",
+      "(em|entitymanager|manager)"
+    ],
+    "createnativequery": [
+      "Raw SQL call",
+      ""
+    ],
+    "executequery": [
+      "Raw SQL call",
+      ""
+    ],
+    "executestatement": [
+      "Raw SQL call",
+      ""
+    ],
+    "executeupdate": [
+      "Raw SQL call",
+      ""
+    ],
+    "fetchall": [
+      "Raw SQL call",
+      "(conn|connection|db)"
+    ],
+    "fetchassociative": [
+      "Raw SQL call",
+      "(conn|connection|db)"
+    ],
+    "fetchone": [
+      "Raw SQL call",
+      "(conn|connection|db)"
+    ],
+    "loadxml": [
+      "XML parsing",
+      ""
+    ],
+    "loadhtml": [
+      "XML parsing",
+      ""
+    ],
+    "loadhtmlfile": [
+      "XML parsing",
+      ""
+    ],
+    "load": [
+      "XML parsing",
+      "(dom|xml|doc)"
+    ],
+    "xpath": [
+      "XPath query",
+      ""
+    ],
+    "evaluate": [
+      "XPath query",
+      "xpath"
+    ],
+    "extractto": [
+      "Archive extraction",
+      ""
+    ],
+    "unserialize": [
+      "Deserialisation",
+      ""
+    ],
+    "createtemplate": [
+      "Template from string",
+      ""
+    ],
+    "createtemplatefromstring": [
+      "Template from string",
+      ""
+    ],
+    "fromstring": [
+      "Template from string",
+      "(twig|smarty|blade|template)"
+    ],
+    "renderstring": [
+      "Template from string",
+      ""
+    ],
+    "fetch": [
+      "Template from string",
+      "smarty"
+    ],
+    "redirect": [
+      "Redirect",
+      ""
+    ],
+    "setredirect": [
+      "Redirect",
+      ""
+    ],
+    "redirectto": [
+      "Redirect",
+      ""
+    ],
+    "away": [
+      "Redirect",
+      "redirect"
+    ],
+    "send": [
+      "Mail",
+      "(mail|mailer)"
+    ],
+    "request": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http|guzzle|curl)"
+    ],
+    "get": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http|guzzle)$"
+    ],
+    "post": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http|guzzle)$"
+    ],
+    "sendrequest": [
+      "Outbound HTTP (unvalidated)",
+      ""
+    ],
+    "setpassword": [
+      "Privilege / account change",
+      ""
+    ],
+    "addrole": [
+      "Privilege / account change",
+      ""
+    ],
+    "setrole": [
+      "Privilege / account change",
+      ""
+    ],
+    "setroles": [
+      "Privilege / account change",
+      ""
+    ],
+    "grant": [
+      "Privilege / account change",
+      ""
+    ],
+    "run": [
+      "Command execution",
+      "(process|shell)"
+    ],
+    "mustrun": [
+      "Command execution",
+      "(process|shell)"
+    ]
+  },
+  "new_sinks": {
+    "redirectresponse": "Redirect",
+    "trustedredirectresponse": "Redirect",
+    "process": "Command execution",
+    "phar": "Deserialisation",
+    "phardata": "Archive extraction",
+    "splfileobject": "File read",
+    "directoryiterator": "File read",
+    "recursivedirectoryiterator": "File read",
+    "soapclient": "Outbound HTTP (unvalidated)",
+    "reflectionclass": "Dynamic call",
+    "reflectionfunction": "Dynamic call"
+  },
+  "sink_args": {
+    "Dynamic call": [
+      0
+    ],
+    "Raw SQL call": [
+      0
+    ],
+    "SQL prepare() format": [
+      0
+    ],
+    "Outbound HTTP (unvalidated)": [
+      0
+    ],
+    "Outbound HTTP (validated)": [
+      0
+    ],
+    "Redirect": [
+      0
+    ],
+    "Header / cookie output": [
+      0,
+      1
+    ],
+    "Command execution": [
+      0
+    ],
+    "Code execution": [
+      0
+    ],
+    "Deserialisation": [
+      0
+    ],
+    "File read": [
+      0
+    ],
+    "XML parsing": [
+      0
+    ],
+    "Archive extraction": [
+      0,
+      1
+    ],
+    "Variable extraction": [
+      0
+    ],
+    "File write / delete / move": [
+      0,
+      1
+    ],
+    "LDAP query": [
+      1,
+      2
+    ],
+    "XPath query": [
+      0
+    ],
+    "Template from string": [
+      0
+    ],
+    "Environment / config change": [
+      0,
+      1
+    ]
+  },
+  "sanitizers": [
+    "intval",
+    "floatval",
+    "boolval",
+    "abs",
+    "round",
+    "htmlspecialchars",
+    "htmlentities",
+    "strip_tags",
+    "json_encode",
+    "rawurlencode",
+    "urlencode",
+    "http_build_query",
+    "basename",
+    "preg_quote",
+    "number_format",
+    "filter_var",
+    "md5",
+    "sha1",
+    "hash",
+    "hash_hmac",
+    "crc32",
+    "ctype_digit",
+    "ctype_alnum",
+    "escapeshellarg",
+    "escapeshellcmd",
+    "addslashes",
+    "addcslashes",
+    "mysqli_real_escape_string",
+    "mysql_real_escape_string",
+    "mysql_escape_string",
+    "pg_escape_string",
+    "pg_escape_literal",
+    "pg_escape_identifier",
+    "pg_escape_bytea",
+    "sqlite_escape_string",
+    "sqlite3::escapestring",
+    "base64_encode",
+    "bin2hex",
+    "password_hash",
+    "e",
+    "ldap_escape"
+  ],
+  "sanitizer_methods": [
+    "quote",
+    "real_escape_string",
+    "escape_string",
+    "escape",
+    "escapestring",
+    "sql_escape",
+    "quoteidentifier",
+    "quotename",
+    "escapeidentifier",
+    "escapehtml",
+    "escapehtmlattr",
+    "escapejs",
+    "escapeurl",
+    "escapecss",
+    "purify",
+    "clean",
+    "filter"
+  ],
+  "output_escapers": [
+    "htmlspecialchars",
+    "htmlentities",
+    "int cast",
+    "intval",
+    "floatval",
+    "json_encode",
+    "strip_tags",
+    "rawurlencode",
+    "urlencode",
+    "number_format",
+    "md5",
+    "sha1",
+    "hash",
+    "hash_hmac",
+    "crc32",
+    "e",
+    "->escape",
+    "->escapehtml",
+    "->escapehtmlattr",
+    "->escapejs",
+    "->escapeurl",
+    "->escapecss",
+    "->purify",
+    "->clean",
+    "filtered (cmd)",
+    "filtered (word)",
+    "filtered (alnum)",
+    "filtered (digits)",
+    "filtered (alpha)",
+    "filtered (base64)"
+  ],
+  "kill_funcs": [
+    "isset",
+    "empty",
+    "count",
+    "sizeof",
+    "strlen",
+    "mb_strlen",
+    "in_array",
+    "array_key_exists",
+    "function_exists",
+    "class_exists",
+    "method_exists",
+    "file_exists",
+    "hash_equals",
+    "password_verify",
+    "version_compare",
+    "strpos",
+    "stripos",
+    "strrpos",
+    "str_contains",
+    "str_starts_with",
+    "str_ends_with",
+    "preg_match",
+    "preg_match_all",
+    "time",
+    "microtime",
+    "gettype",
+    "get_class",
+    "boolval",
+    "array_search",
+    "array_key_first",
+    "array_key_last",
+    "checkdate",
+    "filter_has_var"
+  ],
+  "out_funcs": {
+    "printf": 1,
+    "vprintf": 1,
+    "print_r": 0,
+    "var_dump": 0,
+    "var_export": 0
+  },
+  "url_funcs": [],
+  "store_read": {},
+  "store_write": {},
+  "hook_fire": {},
+  "hook_fire_methods": {},
+  "hook_add": {},
+  "sql_safe": [
+    "prepare",
+    "int cast",
+    "intval",
+    "floatval",
+    "abs",
+    "md5",
+    "sha1",
+    "hash",
+    "number_format",
+    "->quote",
+    "->real_escape_string",
+    "->escape_string",
+    "->escape",
+    "->escapestring",
+    "->sql_escape",
+    "->quoteidentifier",
+    "->quotename",
+    "mysqli_real_escape_string",
+    "mysql_real_escape_string",
+    "pg_escape_string",
+    "pg_escape_literal",
+    "pg_escape_identifier",
+    "addslashes",
+    "filtered (cmd)",
+    "filtered (word)",
+    "filtered (alnum)",
+    "filtered (digits)"
+  ],
+  "sql_ignore_var_regex": "^V\\|\\$(?:this->)?(?:table\\w*|\\w*_table|\\w*prefix\\w*|charset_collate|db_?name)\\b",
+  "php_extensions": [
+    "php",
+    "inc",
+    "module",
+    "install",
+    "theme",
+    "profile",
+    "engine",
+    "phtml",
+    "ctp"
+  ],
+  "skip_dirs_regex": "(^|/)(\\.git|\\.svn|\\.hg|node_modules|\\.idea|\\.vscode)(/|$)",
+  "entry_exclude_regex": "(^|/)(vendor|node_modules|tests?|spec|fixtures|docs?|examples?|bin|cli|scripts?|tools?|build|cache|tmp|storage|lang|languages|locale|migrations)(/|$)",
+  "exit_guard_regex": "(?:if\\s*\\(\\s*!\\s*defined\\s*\\(\\s*['\"](\\w+)['\"]\\s*\\)\\s*\\)\\s*\\{?\\s*(?:exit|die|return)\\b|defined\\s*\\(\\s*['\"](\\w+)['\"]\\s*\\)\\s*(?:or|\\|\\|)\\s*(?:exit|die)\\b)",
+  "global_objects": {},
+  "include_constants": {
+    "DIRECTORY_SEPARATOR": "/",
+    "PATH_SEPARATOR": ":"
+  },
+  "include_vars": {},
+  "subsystems": [],
+  "controller_class_regex": "(Controller|Action|Handler|Endpoint|Resource|Presenter)$",
+  "controller_path_regex": "(^|/)(controllers?|Controllers?|actions?|Http/Controllers|handlers?|endpoints?|presenters?)/",
+  "nonce_guard_regex": "(csrf|nonce|form_?key|token|referr?er|link_?hash|antiforgery)",
+  "login_guard_regex": "(logged|login|authenticat|auth_redirect|is_user|guest|anonymous|require_?auth)",
+  "key_function_regex": "(token|nonce|csrf|passw|hash|salt|secret|random|rand|session|cookie|signature|hmac|encrypt|decrypt|crypt|otp|totp|2fa|mfa|reset_?key|activation|api_?key|remember)",
+  "notes": []
+}

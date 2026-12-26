@@ -1,0 +1,62 @@
+{
+  "name": "CakePHP",
+  "language": "php",
+  "extends": "php",
+  "description": "CakePHP 3–5: request getters, ORM raw expressions and connections, Authorization/Authentication components, controllers.",
+  "detect": {
+    "content": [
+      [
+        "composer.json",
+        "cakephp/cakephp"
+      ],
+      [
+        "src/Application.php",
+        "Cake\\\\Http\\\\BaseApplication"
+      ]
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "request",
+      "recv": "(^|->|\\$)(request|getrequest\\(\\))$",
+      "methods": [
+        "getdata",
+        "getquery",
+        "getparam",
+        "getcookie",
+        "getenv",
+        "getattribute",
+        "input",
+        "data",
+        "query",
+        "getuploadedfile",
+        "getuploadedfiles",
+        "getqueryparams",
+        "getparsedbody"
+      ]
+    }
+  ],
+  "sink_methods": {
+    "execute": [
+      "Raw SQL call",
+      "(conn|connection|db|getconnection\\(\\))"
+    ],
+    "newexpr": [
+      "Raw SQL call",
+      ""
+    ]
+  },
+  "guard_methods": [
+    "authorize",
+    "can",
+    "checkauthorization",
+    "getidentity",
+    "skipauthorization"
+  ],
+  "sanitizers": [
+    "h"
+  ],
+  "output_escapers": [
+    "h"
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "name": "Django",
+  "language": "py",
+  "extends": "python",
+  "description": "Django and Django REST framework: urls.py patterns (path, re_path, include), function and class-based views, DRF routers and viewsets, permission classes, login decorators and mixins, csrf_exempt.",
+  "detect": {
+    "files": [
+      "manage.py"
+    ],
+    "content": [
+      [
+        "*settings*.py",
+        "INSTALLED_APPS"
+      ],
+      [
+        "*/urls.py",
+        "urlpatterns"
+      ]
+    ]
+  },
+  "guards": [
+    "login_required",
+    "permission_required",
+    "user_passes_test",
+    "staff_member_required",
+    "csrf_protect",
+    "require_post",
+    "method_decorator"
+  ],
+  "texts": {
+    "redirect_hint": "redirect()/HttpResponseRedirect targets. Django offers url_has_allowed_host_and_scheme() to check a target; look for request values reaching redirects without it.",
+    "output_hint": "HttpResponse bodies built from request values bypass template autoescaping; mark_safe / format_html / |safe also disable it."
+  }
+}

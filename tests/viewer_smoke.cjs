@@ -1,0 +1,57 @@
+// Headless smoke test for a generated map: node tests/viewer_smoke.cjs <map.html> [--full]
+// Loads the viewer in a minimal fake DOM, renders every tab, and opens panels, routes, flows, links and exports.
+// Exit code 0 when everything ran without an exception.
+'use strict';
+const fs = require('fs');
+const file = process.argv[2];
+const full = process.argv.includes('--full');
+if (!file) { console.error('usage: node tests/viewer_smoke.cjs <map.html> [--full]'); process.exit(2); }
+const html = fs.readFileSync(file, 'utf8');
+const data = html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)[1];
+let code = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const k = code.lastIndexOf('})();');
+code = code.slice(0, k) + 'globalThis.__T = {F, D, CL, FILES, EN, TABS, search, pathTo, renderPath, GATES, ROLES, CONN, go, main, findEntries, openFn, openFlow, openRoute, openHook, openFile, openClass, openLink, byKey, fnKey, noLoginSurface, EXPORTS, capInfo, clientSide, fnName, LINK: () => LINK};\n' + code.slice(k);
+
+class Node {}
+class Txt extends Node { constructor(s) { super(); this.t = s; this.children = []; } get textContent() { return this.t; } }
+class El extends Node {
+  constructor(t) { super(); this.tagName = t; this.children = []; this.attrs = {}; this._t = ''; this.on = {}; this.style = {}; this.value = ''; this.checked = false;
+    const s = new Set(); this.classList = {add: c => s.add(c), remove: c => s.delete(c), toggle: (c, f) => (f === undefined ? !s.has(c) : f) ? s.add(c) : s.delete(c), contains: c => s.has(c)}; }
+  append(...k) { for (const x of k.flat(Infinity)) if (x !== null && x !== undefined && x !== false) this.children.push(typeof x === 'object' ? x : new Txt(String(x))); }
+  replaceChildren(...k) { this.children = []; this.append(...k); } remove() {} click() {}
+  setAttribute(k, v) { this.attrs[k] = v; } addEventListener(k, f) { this.on[k] = f; } scrollIntoView() {}
+  set textContent(v) { this.children = []; this._t = String(v); } get textContent() { return this._t + this.children.map(c => c.textContent).join(''); }
+  set className(v) { String(v).split(/\s+/).forEach(c => c && this.classList.add(c)); }
+}
+const ELS = {};
+globalThis.document = {getElementById: id => id === 'data' ? {textContent: data} : (ELS[id] || (ELS[id] = new El('div'))), createElement: t => new El(t), createTextNode: s => new Txt(s), addEventListener() {}, body: new El('body'), title: ''};
+Object.defineProperty(globalThis, 'navigator', {value: {}, configurable: true, writable: true}); globalThis.location = {hash: ''}; globalThis.history = {replaceState() {}}; globalThis.setTimeout = () => {};
+globalThis.URL = {createObjectURL: () => 'blob:'}; globalThis.Blob = class { constructor(p) { this.size = p.reduce((a, s) => a + s.length, 0); } };
+globalThis.Node = Node;
+
+let failures = 0;
+const check = (c, m) => { console.log((c ? 'OK   ' : 'FAIL ') + m); if (!c) failures++; };
+const t0 = Date.now();
+(0, eval)(code);
+const T = globalThis.__T;
+check(true, 'viewer loaded in ' + (Date.now() - t0) + ' ms');
+const {F, D, EN} = T;
+const step = (name, fn) => { try { const t = Date.now(); const r = fn(); check(r !== false, name + ' (' + (Date.now() - t) + ' ms)'); } catch (e) { check(false, name + ': ' + (e && e.stack || e)); } };
+
+T.TABS.forEach(([k]) => step('tab ' + k, () => { T.go(k); return T.main.children.length > 0; }));
+const pick = (n, max) => { if (full || n <= max) return [...Array(n).keys()]; const out = []; for (let i = 0; i < max; i++) out.push(Math.floor(i * n / max)); return out; };
+step('open functions', () => { pick(F.length, 3000).forEach(i => T.openFn(i)); });
+step('open flows', () => { pick(D.flows.length, 2000).forEach(i => T.openFlow(i)); });
+step('open routes', () => { pick(D.routes.length, 2000).forEach(i => T.openRoute(i)); });
+step('open hooks', () => { pick(D.hooks.length, 1000).forEach(i => T.openHook(i)); });
+step('open files', () => { pick(T.FILES.length, 1000).forEach(i => T.openFile(i)); });
+step('open classes', () => { pick(T.CL.length, 1000).forEach(i => T.openClass(i)); });
+step('gates for every entry', () => { const g = T.GATES(); return EN.every(e => e[3] < 0 || g.has(e[3])); });
+step('fn keys round trip', () => { let bad = 0; pick(F.length, 5000).forEach(i => { if (T.byKey(T.fnKey(i)) !== i) bad++; }); return bad === 0; });
+step('deep link fn', () => { T.openLink('fn=' + encodeURIComponent(T.fnKey(F.length - 1))); return T.LINK().startsWith('fn='); });
+step('path search + gate box', () => { const e = EN.find(x => x[3] >= 0); if (!e) return true; const par = T.search(e[3], 'f', T.CONN.o, 20); let n = 0; par.forEach((_, v) => { if (n++ < 30) T.renderPath(T.pathTo(par, v).reverse()); }); return true; });
+step('which entry points reach', () => { const box = new El('div'); const t = D.sinks.length ? D.sinks[0][0] : 0; T.findEntries(t, box); return true; });
+step('unauthenticated surface', () => { const box = new El('div'); T.noLoginSurface(box); return true; });
+T.EXPORTS.forEach(([name, , make]) => step('export ' + name, () => make().length > 0));
+console.log(failures ? failures + ' FAILED' : 'ALL OK');
+process.exit(failures ? 1 : 0);

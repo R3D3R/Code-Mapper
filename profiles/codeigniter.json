@@ -1,0 +1,92 @@
+{
+  "name": "CodeIgniter",
+  "language": "php",
+  "extends": "php",
+  "description": "CodeIgniter 3 and 4: $this->input / $this->request getters, query builder raw strings, escape helpers, controllers.",
+  "detect": {
+    "any": [
+      "system/core/CodeIgniter.php",
+      "system/CodeIgniter.php",
+      "app/Config/Routes.php"
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "request",
+      "recv": "(^|->|\\$)(request|input)$",
+      "methods": [
+        "getget",
+        "getpost",
+        "getvar",
+        "getjson",
+        "getjsonvar",
+        "getrawinput",
+        "getrawinputvar",
+        "getgetpost",
+        "getpostget",
+        "getcookie",
+        "getserver",
+        "getheaderline",
+        "get_post",
+        "post_get",
+        "cookie",
+        "user_agent",
+        "ip_address",
+        "input_stream"
+      ]
+    }
+  ],
+  "sink_methods": {
+    "where": [
+      "Raw SQL call",
+      "(db|builder)"
+    ],
+    "or_where": [
+      "Raw SQL call",
+      "(db|builder)"
+    ],
+    "having": [
+      "Raw SQL call",
+      "(db|builder)"
+    ],
+    "order_by": [
+      "Raw SQL call",
+      "(db|builder)"
+    ],
+    "orderby": [
+      "Raw SQL call",
+      "(db|builder)"
+    ],
+    "select": [
+      "Raw SQL call",
+      "(db|builder)"
+    ],
+    "simplequery": [
+      "Raw SQL call",
+      ""
+    ]
+  },
+  "sanitizer_methods": [
+    "escape",
+    "escape_str",
+    "escape_like_str",
+    "escapestring",
+    "escapelikestring",
+    "xss_clean"
+  ],
+  "sanitizers": [
+    "esc",
+    "html_escape",
+    "xss_clean"
+  ],
+  "sql_safe": [
+    "->escape",
+    "->escape_str",
+    "->escapestring"
+  ],
+  "output_escapers": [
+    "esc",
+    "html_escape",
+    "->xss_clean"
+  ]
+}

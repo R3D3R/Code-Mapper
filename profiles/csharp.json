@@ -1,0 +1,502 @@
+{
+  "name": "Generic C# / .NET",
+  "language": "cs",
+  "description": "C# and .NET base libraries: ADO.NET, Entity Framework, Dapper, Process, file APIs, serializers, XML, HttpClient, ASP.NET request objects. Every .NET framework profile extends this one.",
+  "request_member_regex": "(^|\\.)(Request|HttpContext\\.Request|Context\\.Request|context\\.Request|httpContext\\.Request|ControllerContext\\.HttpContext\\.Request)\\.(Query|QueryString|Form|Params|Cookies|Headers|Body|BodyReader|InputStream|Files|ServerVariables|RouteValues|Path|PathBase|RawUrl|Url|UrlReferrer|UserAgent|ContentType|Host|PathInfo)(\\[\\])?$|(^|\\.)Request(\\[\\])$|(^|\\.)Request\\.(Query|Form|Headers|Cookies|QueryString|Params)\\.(TryGetValue|Get|GetValues|ToString|AllKeys)\\(\\)$|(^|\\.)Request\\.(ReadFormAsync|ReadFromJsonAsync|GetDisplayUrl|GetEncodedUrl|GetTypedHeaders|BinaryRead)\\(\\)$|(^|\\.)RouteData\\.Values(\\[\\])?$|(^|\\.)ValueProvider\\.GetValue\\(\\)$",
+  "request_param_attr_regex": "\\bFrom(Query|Body|Form|Route|Header)\\b|\\bBindProperty\\b",
+  "store_member_regex": "(^|\\.)(Session|TempData|ViewState|Application|Cache|HttpContext\\.Session|HttpContext\\.Items)$",
+  "controller_base_regex": "(Controller|ControllerBase|ApiController|PageModel|Hub|WebService|ODataController)$",
+  "guards": [
+    "authorize",
+    "demand"
+  ],
+  "guard_methods": [
+    "isinrole",
+    "authorizeasync",
+    "hasclaim",
+    "challengeasync",
+    "validaterequestasync",
+    "isvalidasync",
+    "checkaccess",
+    "demand",
+    "validateantiforgerytoken",
+    "isauthenticated",
+    "requireauthorization",
+    "authorize"
+  ],
+  "guard_regex": "^(Is(Admin|Authenticated|Authorized|Allowed|Granted|InRole|Owner)\\w*|Check(Auth\\w*|Perm\\w*|Access\\w*|Acl|Csrf\\w*|Token|Role\\w*|Login)|Verify(Csrf\\w*|Token|Signature|Request)\\w*|Validate(AntiForgery\\w*|Token|Csrf\\w*)|Has(Perm\\w*|Role\\w*|Access|Claim|Scope)|Require(Auth\\w*|Login|Admin|Perm\\w*|Role\\w*)|Authoriz\\w*|Can(Edit|Delete|View|Access|Manage|Update|Create|Read|Write)\\w*|EnsureAuth\\w*)$",
+  "nonce_guard_regex": "(antiforgery|validateantiforgerytoken|csrf|xsrf)",
+  "login_guard_regex": "(isauthenticated|requireauthorization|^->authorize$|identity)",
+  "sinks": {
+    "process.start": "Command execution",
+    "processstartinfo": "Command execution",
+    "interaction.shell": "Command execution",
+    "assembly.load": "Code execution",
+    "assembly.loadfrom": "Code execution",
+    "assembly.loadfile": "Code execution",
+    "csharpscript.evaluateasync": "Code execution",
+    "csharpscript.runasync": "Code execution",
+    "compileassemblyfromsource": "Code execution",
+    "activator.createinstance": "Dynamic call",
+    "type.gettype": "Dynamic call",
+    "buildmanager.getcompiledtype": "Dynamic call",
+    "file.readalltext": "File read",
+    "file.readallbytes": "File read",
+    "file.readalllines": "File read",
+    "file.readlines": "File read",
+    "file.openread": "File read",
+    "file.opentext": "File read",
+    "file.open": "File read",
+    "physicalfile": "File read",
+    "file": "File read",
+    "directory.getfiles": "File read",
+    "directory.enumeratefiles": "File read",
+    "directory.getdirectories": "File read",
+    "server.mappath": "File read",
+    "transmitfile": "File read",
+    "response.transmitfile": "File read",
+    "response.writefile": "File read",
+    "file.writealltext": "File write / delete / move",
+    "file.writeallbytes": "File write / delete / move",
+    "file.writealllines": "File write / delete / move",
+    "file.appendalltext": "File write / delete / move",
+    "file.delete": "File write / delete / move",
+    "file.move": "File write / delete / move",
+    "file.copy": "File write / delete / move",
+    "file.create": "File write / delete / move",
+    "file.openwrite": "File write / delete / move",
+    "directory.delete": "File write / delete / move",
+    "directory.createdirectory": "File write / delete / move",
+    "directory.move": "File write / delete / move",
+    "zipfile.extracttodirectory": "Archive extraction",
+    "zipfileextensions.extracttofile": "Archive extraction",
+    "html.raw": "Markup marked safe",
+    "htmlstring": "Markup marked safe",
+    "mvchtmlstring.create": "Markup marked safe",
+    "markupstring": "Markup marked safe",
+    "response.write": "Output (response body)",
+    "content": "Output (response body)",
+    "response.redirect": "Redirect",
+    "redirect": "Redirect",
+    "redirectpermanent": "Redirect",
+    "server.execute": "Dynamic call",
+    "server.transfer": "Dynamic call",
+    "javascriptserializer.deserialize": "Deserialisation",
+    "jsonconvert.deserializeobject": "Deserialisation (JSON.NET: unsafe with TypeNameHandling)",
+    "xamlreader.parse": "Deserialisation",
+    "xamlreader.load": "Deserialisation",
+    "md5.create": "Weak hash",
+    "sha1.create": "Weak hash",
+    "md5cryptoserviceprovider": "Weak hash",
+    "response.cookies.append": "Header / cookie output",
+    "response.headers.add": "Header / cookie output",
+    "response.appendheader": "Header / cookie output",
+    "response.addheader": "Header / cookie output"
+  },
+  "sink_methods": {
+    "fromsqlraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "executesqlraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "executesqlrawasync": [
+      "Raw SQL call",
+      ""
+    ],
+    "sqlquery": [
+      "Raw SQL call",
+      ""
+    ],
+    "sqlqueryraw": [
+      "Raw SQL call",
+      ""
+    ],
+    "fromsql": [
+      "Raw SQL call",
+      ""
+    ],
+    "executesqlcommand": [
+      "Raw SQL call",
+      ""
+    ],
+    "executestorequery": [
+      "Raw SQL call",
+      ""
+    ],
+    "executestorecommand": [
+      "Raw SQL call",
+      ""
+    ],
+    "query": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn|sql|dbconnection|_db)"
+    ],
+    "queryasync": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn|sql)"
+    ],
+    "queryfirstordefault": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn|sql)"
+    ],
+    "queryfirstordefaultasync": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn|sql)"
+    ],
+    "querysingle": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn)"
+    ],
+    "querymultiple": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn)"
+    ],
+    "execute": [
+      "Code execution",
+      "(engine|script)"
+    ],
+    "executeasync": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn)$"
+    ],
+    "executescalar": [
+      "Raw SQL call",
+      "(conn|connection|db|cnn)$"
+    ],
+    "deserialize": [
+      "Deserialisation",
+      "(formatter|losformatter|objectstateformatter|soapformatter|netdatacontract|binaryformatter|xamlserializer|javascriptserializer|serializer|xmlserializer|datacontractserializer)"
+    ],
+    "readobject": [
+      "Deserialisation",
+      "(serializer|formatter)"
+    ],
+    "unpickle": [
+      "Deserialisation",
+      ""
+    ],
+    "loadxml": [
+      "XML parsing",
+      ""
+    ],
+    "load": [
+      "XML parsing",
+      "(xml|doc|xdoc)"
+    ],
+    "readxml": [
+      "XML parsing",
+      "(dataset|ds|table)"
+    ],
+    "getasync": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http)"
+    ],
+    "postasync": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http)"
+    ],
+    "putasync": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http)"
+    ],
+    "sendasync": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http)"
+    ],
+    "getstringasync": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http)"
+    ],
+    "getstreamasync": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http)"
+    ],
+    "getbytearrayasync": [
+      "Outbound HTTP (unvalidated)",
+      "(client|http)"
+    ],
+    "downloadstring": [
+      "Outbound HTTP (unvalidated)",
+      "(client|web|wc)"
+    ],
+    "downloaddata": [
+      "Outbound HTTP (unvalidated)",
+      "(client|web|wc)"
+    ],
+    "downloadfile": [
+      "Outbound HTTP (unvalidated)",
+      "(client|web|wc)"
+    ],
+    "openread": [
+      "Outbound HTTP (unvalidated)",
+      "(client|web|wc)"
+    ],
+    "uploadstring": [
+      "Outbound HTTP (unvalidated)",
+      "(client|web|wc)"
+    ],
+    "create": [
+      "Outbound HTTP (unvalidated)",
+      "^(WebRequest|HttpWebRequest)$"
+    ],
+    "redirect": [
+      "Redirect",
+      ""
+    ],
+    "redirectpermanent": [
+      "Redirect",
+      ""
+    ],
+    "redirecttoroute": [
+      "Redirect",
+      "response"
+    ],
+    "write": [
+      "Output (response body)",
+      "(response|writer|output)$"
+    ],
+    "writeasync": [
+      "Output (response body)",
+      "(response)$"
+    ],
+    "start": [
+      "Command execution",
+      "(process|proc|p)$"
+    ],
+    "invoke": [
+      "Dynamic call",
+      "(method|methodinfo|mi|delegate|member)"
+    ],
+    "invokemember": [
+      "Dynamic call",
+      ""
+    ],
+    "createinstance": [
+      "Dynamic call",
+      ""
+    ],
+    "gettype": [
+      "Dynamic call",
+      "^(Type|assembly|asm)$"
+    ],
+    "eval": [
+      "Code execution",
+      "(script|engine|js|jint)"
+    ],
+    "findall": [
+      "LDAP query",
+      "(searcher|ds)"
+    ],
+    "findone": [
+      "LDAP query",
+      "(searcher|ds)"
+    ],
+    "selectnodes": [
+      "XPath query",
+      ""
+    ],
+    "selectsinglenode": [
+      "XPath query",
+      ""
+    ],
+    "evaluate": [
+      "XPath query",
+      "(nav|xpath)"
+    ],
+    "extracttodirectory": [
+      "Archive extraction",
+      ""
+    ],
+    "extracttofile": [
+      "Archive extraction",
+      ""
+    ],
+    "savefile": [
+      "File write / delete / move",
+      ""
+    ],
+    "saveas": [
+      "File write / delete / move",
+      "(file|upload|posted)"
+    ],
+    "copytoasync": [
+      "File write / delete / move",
+      "(file|formfile|upload)"
+    ],
+    "append": [
+      "Header / cookie output",
+      "(cookies|headers)"
+    ]
+  },
+  "new_sinks": {
+    "sqlcommand": "Raw SQL call",
+    "sqldataadapter": "Raw SQL call",
+    "oledbcommand": "Raw SQL call",
+    "oledbdataadapter": "Raw SQL call",
+    "odbccommand": "Raw SQL call",
+    "mysqlcommand": "Raw SQL call",
+    "npgsqlcommand": "Raw SQL call",
+    "sqlitecommand": "Raw SQL call",
+    "oraclecommand": "Raw SQL call",
+    "processstartinfo": "Command execution",
+    "directorysearcher": "LDAP query",
+    "directoryentry": "LDAP query",
+    "streamreader": "File read",
+    "filestream": "File read",
+    "fileinfo": "File read",
+    "streamwriter": "File write / delete / move",
+    "xmltextreader": "XML parsing",
+    "redirectresult": "Redirect",
+    "binaryformatter": "Deserialisation (BinaryFormatter)",
+    "losformatter": "Deserialisation",
+    "netdatacontractserializer": "Deserialisation",
+    "soapformatter": "Deserialisation",
+    "objectstateformatter": "Deserialisation",
+    "javascriptserializer": "Deserialisation",
+    "random": "Weak randomness",
+    "webclient": "Outbound HTTP (unvalidated)"
+  },
+  "sink_args": {
+    "Raw SQL call": [
+      0
+    ],
+    "Command execution": [
+      0,
+      1
+    ],
+    "Code execution": [
+      0
+    ],
+    "Deserialisation": [
+      0
+    ],
+    "File read": [
+      0
+    ],
+    "File write / delete / move": [
+      0,
+      1
+    ],
+    "Outbound HTTP (unvalidated)": [
+      0
+    ],
+    "Redirect": [
+      0
+    ],
+    "Markup marked safe": [
+      0
+    ],
+    "XML parsing": [
+      0
+    ],
+    "Dynamic call": [
+      0,
+      1
+    ],
+    "Output (response body)": [
+      0
+    ],
+    "LDAP query": [
+      0,
+      1
+    ],
+    "XPath query": [
+      0
+    ],
+    "Archive extraction": [
+      0,
+      1
+    ]
+  },
+  "sanitizers": [
+    "httputility.htmlencode",
+    "httputility.urlencode",
+    "httputility.javascriptstringencode",
+    "httputility.htmlattributeencode",
+    "httputility.urlpathencode",
+    "webutility.htmlencode",
+    "webutility.urlencode",
+    "uri.escapedatastring",
+    "uri.escapeuristring",
+    "path.getfilename",
+    "path.getfilenamewithoutextension",
+    "encoder.htmlencode",
+    "antixssencoder.htmlencode",
+    "antixssencoder.urlencode",
+    "regex.escape",
+    "securityelement.escape",
+    "htmlencoder.default.encode",
+    "urlencoder.default.encode",
+    "javascriptencoder.default.encode",
+    "sanitizer.gethtmlfragment",
+    "sanitize",
+    "guid.parse",
+    "int.parse",
+    "convert.toint32",
+    "convert.toint64",
+    "long.parse",
+    "html.encode",
+    "url.encode",
+    "encodeforhtml",
+    "ldapfilterencode",
+    "encoder.ldapfilterencode"
+  ],
+  "sanitizer_methods": [
+    "encode",
+    "htmlencode",
+    "urlencode",
+    "javascriptstringencode",
+    "sanitize",
+    "escape",
+    "addwithvalue",
+    "add"
+  ],
+  "output_escapers": [
+    "httputility.htmlencode",
+    "webutility.htmlencode",
+    "antixssencoder.htmlencode",
+    "encoder.htmlencode",
+    "htmlencoder.default.encode",
+    "html.encode",
+    "->encode",
+    "->htmlencode",
+    "->sanitize",
+    "int cast",
+    "sanitize"
+  ],
+  "kill_funcs": [
+    "url.islocalurl",
+    "islocalurl",
+    "string.isnullorempty",
+    "string.isnullorwhitespace",
+    "regex.ismatch",
+    "file.exists",
+    "directory.exists",
+    "cryptographicoperations.fixedtimeequals",
+    "object.referenceequals",
+    "string.equals"
+  ],
+  "sql_safe": [
+    "int cast",
+    "->addwithvalue",
+    "->add",
+    "guid.parse",
+    "int.parse",
+    "convert.toint32"
+  ],
+  "sql_ignore_var_regex": "^V\\|(?:this\\.)?(?:_?table\\w*|\\w*Table\\w*|\\w*TABLE\\w*)$",
+  "controller_class_regex": "(Controller|Handler|Endpoint|Hub|Service)$",
+  "controller_path_regex": "(^|/)(Controllers|Handlers|Endpoints|Hubs|Pages)/",
+  "entry_exclude_regex": "(^|/)(tests?|Tests?|\\w+\\.Tests?|\\w+\\.UnitTests|\\w+\\.IntegrationTests|bin|obj|packages|node_modules|wwwroot/lib|Migrations)(/|$)",
+  "key_function_regex": "(Token|Csrf|Antiforgery|Passw|Hash|Secret|Crypt|Session|Cookie|Otp|Totp|Mfa|Jwt|Hmac|Signature|Nonce|Reset|ApiKey)",
+  "hooks_label": "Events",
+  "texts": {
+    "sql_hint": "Queries whose SQL text (SqlCommand / CommandText, FromSqlRaw, ExecuteSqlRaw, Dapper Query/Execute …) includes a value with no parameter (AddWithValue / @param), integer parse or cast seen on it. FromSqlInterpolated and ExecuteSqlInterpolated create parameters and are safe.",
+    "output_hint": "Razor (@x) encodes output by default; Html.Raw, MarkupString, HtmlString and Web Forms <%= %> do not. Response.Write and Content(…, \"text/html\") write raw output.",
+    "redirect_hint": "Redirect(url) and Response.Redirect follow any URL; LocalRedirect and Url.IsLocalUrl checks limit them to the site.",
+    "sanitiser_caveat": "for example HtmlEncode before SQL"
+  }
+}

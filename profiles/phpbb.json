@@ -1,0 +1,157 @@
+{
+  "name": "phpBB",
+  "language": "php",
+  "extends": "symfony",
+  "description": "phpBB 3.x: entry scripts, ACP/MCP/UCP modules, routing.yml controllers (core and extensions), $request->variable() with typed defaults, $db->sql_query / sql_escape / sql_in_set, $auth->acl_get, form keys, events.",
+  "detect": {
+    "files": [
+      "includes/constants.php",
+      "common.php"
+    ],
+    "content": [
+      [
+        "common.php",
+        "IN_PHPBB"
+      ]
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "request",
+      "recv": "(^|->|\\$)request$",
+      "methods": [
+        "variable",
+        "raw_variable",
+        "server",
+        "header",
+        "file",
+        "variable_names",
+        "get_super_global",
+        "untrimmed_variable"
+      ],
+      "default_arg": 1
+    }
+  ],
+  "request_functions": {
+    "request_var": {
+      "label": "request_var",
+      "default_arg": 1
+    }
+  },
+  "sanitizer_methods": [
+    "sql_escape",
+    "sql_in_set",
+    "sql_build_array",
+    "sql_like_expression",
+    "sql_not_like_expression"
+  ],
+  "sql_safe": [
+    "->sql_escape",
+    "->sql_in_set",
+    "->sql_build_array",
+    "->sql_like_expression",
+    "int cast"
+  ],
+  "guard_methods": [
+    "acl_get",
+    "acl_gets",
+    "acl_getf",
+    "acl_getf_global",
+    "acl_get_list",
+    "check_form_key"
+  ],
+  "guards": [
+    "check_form_key",
+    "check_link_hash",
+    "confirm_box",
+    "login_box",
+    "login_forum_box"
+  ],
+  "cap_guards": {
+    "acl_get": 0,
+    "acl_gets": 0,
+    "acl_getf": 0
+  },
+  "cap_prefix_labels": {
+    "a_": "administrator permission",
+    "m_": "moderator permission",
+    "u_": "registered user permission",
+    "f_": "forum permission"
+  },
+  "nonce_guard_regex": "(check_form_key|check_link_hash|confirm_box)",
+  "login_guard_regex": "^(login_box|login_forum_box)$",
+  "hook_fire_methods": {
+    "trigger_event": [
+      "action",
+      0,
+      "",
+      "dispatcher"
+    ],
+    "dispatch": [
+      "action",
+      0,
+      "",
+      "dispatcher"
+    ]
+  },
+  "include_vars": {
+    "$phpbb_root_path": "",
+    "$phpEx": "php",
+    "$phpbb_admin_path": "adm/"
+  },
+  "include_constants": {
+    "PHPBB_ROOT_PATH": "",
+    "PHPBB_FILESYSTEM_ROOT": ""
+  },
+  "entry_path_regex": "^[^/]+\\.php$|^(adm|download|install)/[^/]+\\.php$",
+  "subsystems": [
+    [
+      "Third-party libraries",
+      "^vendor/"
+    ],
+    [
+      "Entry scripts",
+      "^[^/]+\\.php$|^(adm|download)/[^/]+\\.php$"
+    ],
+    [
+      "ACP modules",
+      "^includes/acp/"
+    ],
+    [
+      "MCP modules",
+      "^includes/mcp/"
+    ],
+    [
+      "UCP modules",
+      "^includes/ucp/"
+    ],
+    [
+      "Legacy includes",
+      "^includes/"
+    ],
+    [
+      "phpBB library",
+      "^phpbb/"
+    ],
+    [
+      "Extensions",
+      "^ext/"
+    ],
+    [
+      "Installer",
+      "^install/"
+    ],
+    [
+      "Styles",
+      "^styles/"
+    ],
+    [
+      "Configuration",
+      "^config/"
+    ]
+  ],
+  "texts": {
+    "sql_hint": "Queries (sql_query, sql_query_limit) whose SQL text includes a value with no sql_escape(), sql_in_set(), sql_build_array(), integer cast or numeric $request->variable() default seen on it.",
+    "sanitiser_caveat": "for example utf8_htmlspecialchars before SQL"
+  }
+}

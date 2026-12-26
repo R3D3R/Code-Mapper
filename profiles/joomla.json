@@ -1,0 +1,347 @@
+{
+  "name": "Joomla",
+  "language": "php",
+  "extends": "php",
+  "description": "Joomla 4/5/6: site, administrator and API applications, component controllers (tasks), web services routes, com_ajax plugins and modules, plugin events, ACL.",
+  "detect": {
+    "files": [
+      "libraries/src/Factory.php",
+      "administrator/index.php"
+    ],
+    "content": [
+      [
+        "*.xml",
+        "<extension[^>]+type=\"(component|plugin|module)\""
+      ]
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "input",
+      "recv": "(^|->|\\$)input$|getinput\\(\\)$|(^|->|\\$)input->(get|post|request|cookie|server|files|json|env)$|getinput\\(\\)->(get|post|request|cookie|server|files|json|env)$",
+      "methods": [
+        "get",
+        "getint",
+        "getuint",
+        "getstring",
+        "getcmd",
+        "getraw",
+        "getvar",
+        "getarray",
+        "getbool",
+        "getfloat",
+        "getword",
+        "getalnum",
+        "getbase64",
+        "getpath",
+        "getusername",
+        "post",
+        "json"
+      ],
+      "filter_arg": 2,
+      "filter_default": "cmd",
+      "filter_methods": [
+        "get"
+      ],
+      "san": {
+        "getint": "filtered (int)",
+        "getuint": "filtered (uint)",
+        "getbool": "filtered (bool)",
+        "getfloat": "filtered (float)",
+        "getcmd": "filtered (cmd)",
+        "getword": "filtered (word)",
+        "getalnum": "filtered (alnum)",
+        "getbase64": "filtered (base64)",
+        "getpath": "filtered (path, partial)",
+        "getusername": "filtered (username, partial)",
+        "getstring": "filtered (string, partial)"
+      }
+    }
+  ],
+  "guard_methods": [
+    "authorise",
+    "authorize",
+    "checktoken",
+    "allowadd",
+    "allowedit",
+    "allowsave",
+    "candelete",
+    "caneditstate",
+    "canedit",
+    "checkeditid",
+    "checkcontrol"
+  ],
+  "cap_guards": {
+    "authorise": 0,
+    "authorize": 0
+  },
+  "nonce_guard_regex": "(checktoken|check_token|form_?token|csrf)",
+  "login_guard_regex": "^(isguest|guest|requirelogin)$",
+  "sink_methods": {
+    "setquery": [
+      "Raw SQL call",
+      "(db|database|dbo)"
+    ],
+    "where": [
+      "Raw SQL call",
+      "query"
+    ],
+    "orwhere": [
+      "Raw SQL call",
+      "query"
+    ],
+    "andwhere": [
+      "Raw SQL call",
+      "query"
+    ],
+    "extendwhere": [
+      "Raw SQL call",
+      "query"
+    ],
+    "having": [
+      "Raw SQL call",
+      "query"
+    ],
+    "order": [
+      "Raw SQL call",
+      "query"
+    ],
+    "group": [
+      "Raw SQL call",
+      "query"
+    ],
+    "join": [
+      "Raw SQL call",
+      "query"
+    ],
+    "innerjoin": [
+      "Raw SQL call",
+      "query"
+    ],
+    "leftjoin": [
+      "Raw SQL call",
+      "query"
+    ],
+    "rightjoin": [
+      "Raw SQL call",
+      "query"
+    ],
+    "outerjoin": [
+      "Raw SQL call",
+      "query"
+    ],
+    "select": [
+      "Raw SQL call",
+      "query"
+    ],
+    "from": [
+      "Raw SQL call",
+      "query"
+    ],
+    "set": [
+      "Raw SQL call",
+      "query$"
+    ],
+    "values": [
+      "Raw SQL call",
+      "query"
+    ],
+    "columns": [
+      "Raw SQL call",
+      "query"
+    ],
+    "setredirect": [
+      "Redirect",
+      ""
+    ],
+    "redirect": [
+      "Redirect",
+      "(app|application|getapplication\\(\\))"
+    ]
+  },
+  "sinks": {
+    "route::_": "URL builder"
+  },
+  "sanitizer_methods": [
+    "q",
+    "qn",
+    "quote",
+    "quotename",
+    "escape",
+    "bind",
+    "clean",
+    "filter",
+    "toInteger"
+  ],
+  "sanitizers": [
+    "arrayhelper::tointeger",
+    "outputfilter::stringurlsafe",
+    "outputfilter::stringurlunicodeslug",
+    "applicationhelper::stringurlsafe",
+    "inputfilter::clean",
+    "file::makesafe",
+    "folder::makesafe",
+    "path::clean",
+    "uri::isinternal",
+    "string::increment"
+  ],
+  "output_escapers": [
+    "->escape",
+    "->clean",
+    "filtered (int)",
+    "filtered (integer)",
+    "filtered (uint)",
+    "filtered (float)",
+    "filtered (double)",
+    "filtered (bool)",
+    "filtered (boolean)",
+    "filtered (word)",
+    "filtered (alnum)",
+    "filtered (cmd)",
+    "filtered (base64)",
+    "arrayhelper::tointeger",
+    "outputfilter::stringurlsafe"
+  ],
+  "sql_safe": [
+    "->q",
+    "->qn",
+    "->quote",
+    "->quotename",
+    "->escape",
+    "->bind",
+    "filtered (int)",
+    "filtered (integer)",
+    "filtered (uint)",
+    "filtered (float)",
+    "filtered (double)",
+    "filtered (bool)",
+    "filtered (boolean)",
+    "filtered (word)",
+    "filtered (alnum)",
+    "filtered (cmd)",
+    "arrayhelper::tointeger"
+  ],
+  "sql_ignore_var_regex": "^V\\|\\$(?:this->)?(?:table\\w*|\\w*_table|tbl\\w*|\\w*prefix\\w*|db|query|subquery\\w*|\\w*Query)\\b",
+  "hook_fire_methods": {
+    "triggerevent": [
+      "action",
+      0,
+      "",
+      ""
+    ],
+    "dispatch": [
+      "action",
+      0,
+      "",
+      "dispatcher|getdispatcher\\(\\)"
+    ]
+  },
+  "global_objects": {},
+  "include_constants": {
+    "JPATH_ROOT": "",
+    "JPATH_SITE": "",
+    "JPATH_BASE": "",
+    "JPATH_PUBLIC": "",
+    "JPATH_CONFIGURATION": "",
+    "JPATH_ADMINISTRATOR": "administrator",
+    "JPATH_API": "api",
+    "JPATH_LIBRARIES": "libraries",
+    "JPATH_PLUGINS": "plugins",
+    "JPATH_INSTALLATION": "installation",
+    "JPATH_THEMES": "templates",
+    "JPATH_CACHE": "cache",
+    "JPATH_MANIFESTS": "administrator/manifests",
+    "JPATH_CLI": "cli",
+    "JPATH_PLATFORM": "libraries",
+    "JPATH_LIBRARY": "libraries"
+  },
+  "subsystems": [
+    [
+      "Third-party libraries",
+      "^libraries/vendor/|^media/vendor/|(^|/)vendor/"
+    ],
+    [
+      "Installation",
+      "^installation/"
+    ],
+    [
+      "API: components",
+      "^api/components/"
+    ],
+    [
+      "API: application",
+      "^api/"
+    ],
+    [
+      "Admin: components",
+      "^administrator/components/"
+    ],
+    [
+      "Admin: modules",
+      "^administrator/modules/"
+    ],
+    [
+      "Admin: templates",
+      "^administrator/templates/"
+    ],
+    [
+      "Admin: other",
+      "^administrator/"
+    ],
+    [
+      "Site: components",
+      "^components/"
+    ],
+    [
+      "Site: modules",
+      "^modules/"
+    ],
+    [
+      "Plugins: web services",
+      "^plugins/webservices/"
+    ],
+    [
+      "Plugins: authentication & 2FA",
+      "^plugins/(authentication|api-authentication|multifactorauth|user)/"
+    ],
+    [
+      "Plugins: system",
+      "^plugins/system/"
+    ],
+    [
+      "Plugins: other",
+      "^plugins/"
+    ],
+    [
+      "CMS library",
+      "^libraries/src/"
+    ],
+    [
+      "Other libraries",
+      "^libraries/"
+    ],
+    [
+      "Templates & layouts",
+      "^(templates|layouts)/"
+    ],
+    [
+      "CLI",
+      "^cli/"
+    ],
+    [
+      "Client-side code",
+      "\\.(js|mjs|ts|vue)$"
+    ]
+  ],
+  "entry_path_regex": "^(index|administrator/index|api/index|installation/index)\\.php$|^[^/]+\\.php$|^administrator/[^/]+\\.php$|^cli/[^/]+\\.php$",
+  "key_function_regex": "(token|csrf|passw|hash|secret|crypt|session|cookie|otp|totp|mfa|multifactor|webauthn|remember|apitoken|activation|reset)",
+  "ref": null,
+  "hooks_label": "Plugin events",
+  "texts": {
+    "sql_hint": "Database queries and query-builder fragments (where, order, select, join …) built from a value with no ->quote()/->q(), ->quoteName()/->qn(), ->escape(), bound parameter, safe input filter (int, cmd, alnum …) or integer cast seen on it. Joomla's query builder passes these fragments into the SQL text as they are.",
+    "output_hint": "Output of a value with no $this->escape(), htmlspecialchars(), safe input filter or integer cast seen on it. Layout files (tmpl/*.php) often print item fields that came from the database; \"function result\" means the escaping, if any, happens inside that function.",
+    "redirect_hint": "setRedirect()/redirect() targets. Joomla checks return URLs with Uri::isInternal() in many places; check where the target comes from and whether that check is applied.",
+    "sanitiser_caveat": "for example the 'string' input filter before SQL",
+    "roles_note": "Roles are Joomla's default user groups and the root asset rules from installation/sql/mysql/base.sql; component and item permissions in the database can change them."
+  }
+}

@@ -1,0 +1,75 @@
+{
+  "name": "Yii",
+  "language": "php",
+  "extends": "php",
+  "description": "Yii 2: Yii::$app->request getters, createCommand / raw where conditions, AccessControl behaviors and user->can checks, controller actions.",
+  "detect": {
+    "content": [
+      [
+        "composer.json",
+        "yiisoft/yii2"
+      ]
+    ],
+    "any": [
+      "yii",
+      "*/web/index.php"
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "request",
+      "recv": "request$",
+      "methods": [
+        "get",
+        "post",
+        "getbodyparam",
+        "getbodyparams",
+        "getqueryparam",
+        "getqueryparams",
+        "getrawbody",
+        "getheaders",
+        "getcookies",
+        "getuseragent",
+        "getuserip"
+      ]
+    }
+  ],
+  "sink_methods": {
+    "createcommand": [
+      "Raw SQL call",
+      "(db|connection)"
+    ],
+    "where": [
+      "Raw SQL call",
+      "(query|find\\(\\)|find)"
+    ],
+    "andwhere": [
+      "Raw SQL call",
+      "(query|find\\(\\)|find)"
+    ],
+    "orwhere": [
+      "Raw SQL call",
+      "(query|find\\(\\)|find)"
+    ],
+    "orderby": [
+      "Raw SQL call",
+      "(query|find\\(\\)|find)"
+    ],
+    "findbysql": [
+      "Raw SQL call",
+      ""
+    ]
+  },
+  "guard_methods": [
+    "can",
+    "checkaccess"
+  ],
+  "sanitizers": [
+    "html::encode",
+    "htmlpurifier::process"
+  ],
+  "output_escapers": [
+    "html::encode",
+    "htmlpurifier::process"
+  ]
+}

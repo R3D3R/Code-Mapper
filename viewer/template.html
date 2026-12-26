@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code map</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#1d2330;--muted:#5d6675;--line:#dde1e7;--accent:#3b5bdb;--accent-soft:#e8edff;
+--tag:#475569;--tag-bg:#eef2f6;--warn:#b45309;--warn-bg:#fff4e5;--bad:#b91c1c;--bad-bg:#fdecec;--ok:#15803d;--ok-bg:#e8f7ee;--new:#7c3aed;--new-bg:#f1eafe;--code:#f1f3f6;--shadow:0 1px 2px rgba(0,0,0,.06),0 2px 8px rgba(0,0,0,.04)}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--panel:#1a1e24;--ink:#e6e9ee;--muted:#9aa3b2;--line:#2c323b;--accent:#8ea2ff;--accent-soft:#232a44;
+--tag:#a8b3c4;--tag-bg:#242a33;--warn:#fbbf24;--warn-bg:#33280f;--bad:#f87171;--bad-bg:#3a1717;--ok:#4ade80;--ok-bg:#12301f;--new:#c4b5fd;--new-bg:#2a2140;--code:#20252c;--shadow:none}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:14px 22px 0}
+h1{font-size:19px;margin:0 0 2px}
+.sub{color:var(--muted);font-size:12.5px;max-width:1150px}
+.stats{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12px}
+.stat b{font-variant-numeric:tabular-nums}
+nav{display:flex;gap:2px;flex-wrap:wrap}
+nav button{border:0;background:none;padding:9px 13px;font:inherit;color:var(--muted);border-bottom:2px solid transparent;cursor:pointer}
+nav button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+main{padding:18px 22px 60px;max-width:1500px}
+.hint{color:var(--muted);font-size:12.5px;margin:0 0 14px;max-width:1150px}
+.lane{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:14px;box-shadow:var(--shadow)}
+.lane h3{margin:0;font-size:15px}.lane .d{color:var(--muted);font-size:12.5px;margin-bottom:10px}
+.steps{display:flex;align-items:stretch;overflow-x:auto;padding-bottom:6px}
+.step{flex:0 0 auto;min-width:150px;max-width:230px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg);cursor:pointer;text-align:left;font:inherit;color:inherit}
+.step:hover{border-color:var(--accent)}
+.step .l{font-weight:600;font-size:13px}
+.step .w{font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted);word-break:break-all;margin-top:3px}
+.arrow{flex:0 0 auto;align-self:center;color:var(--muted);padding:0 6px;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;box-shadow:var(--shadow);text-align:left;font:inherit;color:inherit}
+.card:hover{border-color:var(--accent)}
+.card h4{margin:0 0 4px;font-size:14px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:14px}
+.bar{height:6px;background:var(--accent-soft);border-radius:3px;margin:8px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
+.meta{color:var(--muted);font-size:12px}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--bg);font-weight:600;font-size:12px;color:var(--muted);position:sticky;top:0}
+tr:last-child td{border-bottom:0}
+.lk{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;word-break:break-all}
+.lk:hover{text-decoration:underline}
+.cp{border:1px solid var(--line);background:var(--bg);color:var(--muted);border-radius:4px;padding:0 5px;margin-left:5px;font-size:11px;cursor:pointer}
+.cp:hover{color:var(--ink)}
+a.ext{color:var(--accent);font-size:12.5px}
+code,.mono{font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+code{background:var(--code);padding:1px 4px;border-radius:3px;word-break:break-all}
+input[type=search],input[type=number],select{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+input[type=search]{width:min(520px,100%)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.toolbar label{font-size:12.5px;color:var(--muted);display:flex;gap:4px;align-items:center}
+h2{font-size:16px;margin:22px 0 8px}
+.pill{display:inline-block;font-size:11px;padding:1px 6px;border-radius:10px;font-weight:600;white-space:nowrap;margin-left:4px}
+.p-warn{background:var(--warn-bg);color:var(--warn)}.p-ok{background:var(--ok-bg);color:var(--ok)}.p-new{background:var(--new-bg);color:var(--new)}.p-tag{background:var(--tag-bg);color:var(--tag)}.p-bad{background:var(--bad-bg);color:var(--bad)}
+.gate{margin:2px 0 8px 14px;padding:4px 8px;border-left:3px solid var(--line);font-size:12px}.gate .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:1px 0}.gate code{font-size:11px}
+#drawer{position:fixed;top:0;right:0;width:min(680px,100vw);height:100vh;background:var(--panel);border-left:1px solid var(--line);box-shadow:-6px 0 24px rgba(0,0,0,.12);transform:translateX(105%);transition:transform .18s;display:flex;flex-direction:column;z-index:5}
+#drawer.open{transform:none}
+#dhead{display:flex;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+#dhead .t{flex:1;font-weight:600;word-break:break-all}
+#dhead button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:6px;padding:3px 9px;cursor:pointer}
+#dbody{overflow:auto;padding:12px 16px 40px}
+#dbody h5{margin:16px 0 6px;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:3px 10px;font-size:13px}.kv>div:nth-child(odd){color:var(--muted)}
+.list{display:flex;flex-direction:column;gap:2px;max-height:380px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.row{display:flex;gap:8px;align-items:baseline;font-size:12.5px;flex-wrap:wrap}
+.row .ln{color:var(--muted);font:11.5px ui-monospace,monospace;min-width:44px;text-align:right}
+.empty{color:var(--muted);font-size:12.5px;font-style:italic}
+.cat{font-size:11px;padding:1px 6px;border-radius:4px;background:var(--tag-bg);color:var(--tag);white-space:nowrap}
+.btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:5px 10px;font:inherit;font-size:12.5px;cursor:pointer}
+.btn:hover{border-color:var(--accent)}.btn.on{border-color:var(--accent);background:var(--accent-soft)}
+.path{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.path .via{color:var(--muted);font-size:11px}
+.sugg{border:1px solid var(--line);border-radius:6px;background:var(--panel);max-height:260px;overflow:auto;margin-top:4px}
+.sugg button{display:block;width:100%;text-align:left;border:0;background:none;padding:4px 8px;font:12px ui-monospace,monospace;color:var(--ink);cursor:pointer}
+.sugg button:hover{background:var(--accent-soft)}
+.picked{font:12.5px ui-monospace,monospace;margin:4px 0}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1><span id="pname"></span> <span id="ver"></span> — code map for security research</h1>
+  <div class="sub" id="subline"></div>
+  <div class="stats" id="stats"></div>
+  <nav id="tabs"></nav>
+</header>
+<main id="main"></main>
+<aside id="drawer" aria-hidden="true">
+  <div id="dhead"><button id="dback" title="Back">←</button><div class="t" id="dtitle"></div><button id="dlink" title="Copy a link to this panel (the part after #; add it to the address of your copy of this map)">link</button><button id="dclose" title="Close">✕</button></div>
+  <div id="dbody"></div>
+</aside>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(function(){
+'use strict';
+const D = JSON.parse(document.getElementById('data').textContent);
+const REFCFG = D.ref || null, TX = Object.assign({}, D.texts || {});
+const T = (k, d) => TX[k] || d;
+function h(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs){ const v = attrs[k];
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') e.className = v; else if (k === 'onclick') e.addEventListener('click', v);
+    else if (k === 'oninput') e.addEventListener('input', v); else if (k === 'onchange') e.addEventListener('change', v);
+    else e.setAttribute(k, v); }
+  for (const k of kids.flat(Infinity)){ if (k === null || k === undefined || k === false) continue;
+    e.append(k instanceof Node ? k : document.createTextNode(String(k))); }
+  return e;
+}
+const fmt = n => Number(n).toLocaleString('en-GB');
+const FILES = D.files, F = D.F, CL = D.classes, HK = D.hooks;
+const FIDX = new Map(FILES.map((f, i) => [f[0], i]));
+const pairs = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
+const isTop = id => F[id][0] === '(top-level)';
+function fnName(id){ const f = F[id]; if (!f) return '?'; if (isTop(id)) return FILES[f[1]][0] + ' (top-level code)'; return (f[4] >= 0 ? CL[f[4]][1] + '::' : '') + f[0] + '()'; }
+const fnLoc = id => FILES[F[id][1]][0] + ':' + F[id][2];
+const isCore = fi => !!REFCFG && !(REFCFG.exclude_regex && new RegExp(REFCFG.exclude_regex).test(FILES[fi][0]));
+const fillRef = (tpl, o) => tpl.replace(/\{(\w+)\}/g, (_, k) => encodeURIComponent(String(o[k] || '').toLowerCase()));
+function refUrl(id){ const f = F[id]; if (!REFCFG || isTop(id) || !isCore(f[1])) return null;
+  return f[4] >= 0 ? (REFCFG.method ? fillRef(REFCFG.method, {'class': CL[f[4]][1], fn: f[0]}) : null) : (REFCFG.function ? fillRef(REFCFG.function, {fn: f[0]}) : null); }
+function classUrl(ci){ return REFCFG && REFCFG['class'] && isCore(CL[ci][2]) ? fillRef(REFCFG['class'], {'class': CL[ci][1]}) : null; }
+function hookUrl(name){ return REFCFG && REFCFG.hook ? fillRef(REFCFG.hook, {hook: name.replace(/\{\$?(?:[\w]+(?:->|\[['"]?))*([\w]+)[^}]*\}/g, '$1').replace(/[^A-Za-z0-9_\-.]/g, '')}) : null; }
+const refLink = url => url ? h('p', null, h('a', {class:'ext', href: url, target:'_blank', rel:'noopener noreferrer'}, REFCFG.name + ' ↗')) : null;
+function copyBtn(text){ return h('button', {class:'cp', title:'Copy "' + text + '"', onclick: e => { e.stopPropagation(); const b = e.target;
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => { b.textContent = 'copied'; setTimeout(() => { b.textContent = 'copy'; }, 1200); }, () => {}); }}, 'copy'); }
+function fnLink(id, label){ if (id < 0 || id === undefined || id === null) return h('span', {class:'empty'}, label || 'unresolved');
+  return h('button', {class:'lk', title: fnLoc(id), onclick: e => { e.stopPropagation(); openFn(id); }}, label || fnName(id)); }
+function fileLink(fi, line){ if (fi < 0) return h('span', {class:'empty'}, 'not located'); const t = FILES[fi][0] + (line ? ':' + line : '');
+  return h('span', null, h('button', {class:'lk', onclick: e => { e.stopPropagation(); openFile(fi); }}, t), copyBtn(t)); }
+function locOf(id, line){ const t = FILES[F[id][1]][0] + ':' + (line || F[id][2]); return h('span', null, h('span', {class:'mono meta'}, t), copyBtn(t)); }
+function hookLink(hi){ return h('button', {class:'lk', onclick: e => { e.stopPropagation(); openHook(hi); }}, HK[hi][0]); }
+const sinceNew = id => !!D.version && (F[id][6] || '').startsWith(D.version);
+function badges(id){ const out = []; if (sinceNew(id)) out.push(h('span', {class:'pill p-new'}, 'new in ' + D.version));
+  else if (D.changed[id]) out.push(h('span', {class:'pill p-new', title: D.changed[id].map(c => c[0] + ': ' + c[1]).join('\n')}, 'changed in ' + D.version));
+  const r = ROLES().get(id); if (r) out.push(h('span', {class:'pill p-warn', title: r.join('\n')}, 'entry point'));
+  if (!isTop(id) && D.G[id].length) out.push(h('span', {class:'pill p-ok'}, 'checks'));
+  return out; }
+
+/* ---------------- derived indexes (lazy) ---------------- */
+let _callers, _firesOf, _regOn, _roles, _methByName, _ambByName, _hookIdx, _fnByFile;
+function CALLERS(){ if (_callers) return _callers; _callers = new Map(); const add = (v, u, l, k) => { if (!_callers.has(v)) _callers.set(v, []); _callers.get(v).push([u, l, k]); };
+  F.forEach((_, u) => { pairs(D.C[u]).forEach(([v, l]) => add(v, u, l, 'call')); pairs(D.Q[u]).forEach(([v, l]) => add(v, u, l, 'probable')); pairs(D.R[u]).forEach(([v, l]) => add(v, u, l, 'ref')); pairs(D.O[u]).forEach(([v, l]) => add(v, u, l, 'override')); pairs(D.I[u]).forEach(([v, l]) => add(v, u, l, 'include')); pairs(D.IG[u]).forEach(([v, l]) => add(v, u, l, 'incguess')); pairs(D.X[u]).forEach(([v, l]) => add(v, u, l, 'dispatch')); });
+  return _callers; }
+function FIRESOF(){ if (_firesOf) return _firesOf; _firesOf = new Map();
+  HK.forEach((x, hi) => x[2].forEach(([fid, l, kind]) => { if (!_firesOf.has(fid)) _firesOf.set(fid, []); _firesOf.get(fid).push([hi, l, kind]); })); return _firesOf; }
+function REGON(){ if (_regOn) return _regOn; _regOn = new Map();
+  HK.forEach((x, hi) => x[3].forEach(([owner, cb, txt, l, pri]) => { if (cb >= 0){ if (!_regOn.has(cb)) _regOn.set(cb, []); _regOn.get(cb).push([hi, owner, l, pri]); } })); return _regOn; }
+function METHBYNAME(){ if (_methByName) return _methByName; _methByName = new Map(); F.forEach((f, i) => { if (f[4] >= 0){ const k = f[0].toLowerCase(); if (!_methByName.has(k)) _methByName.set(k, []); _methByName.get(k).push(i); } }); return _methByName; }
+function AMBBYNAME(){ if (_ambByName) return _ambByName; _ambByName = new Map(); D.A.forEach((a, u) => { for (let i = 0; i < a.length; i += 2){ const k = a[i].toLowerCase(); if (!_ambByName.has(k)) _ambByName.set(k, []); _ambByName.get(k).push([u, a[i + 1]]); } }); return _ambByName; }
+function FNBYFILE(){ if (_fnByFile) return _fnByFile; _fnByFile = new Map(); F.forEach((f, i) => { if (!_fnByFile.has(f[1])) _fnByFile.set(f[1], []); _fnByFile.get(f[1]).push(i); }); return _fnByFile; }
+/* entries: [kind, label, method, handlerFid, handlerText, lvl, gateFid, gateText, ownerFid, line, note, routeIdx] */
+const EN = D.entries;
+function entryText(e){ return e[0] + ' ' + (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1] + (e[8] >= 0 && D.routes[e[11]] && D.routes[e[11]].controller ? ' (' + D.routes[e[11]].controller + ')' : '') + (e[5] === 'public' ? ' (no login)' : ''); }
+function ROLES(){ if (_roles) return _roles; _roles = new Map(); const add = (id, t) => { if (id < 0) return; if (!_roles.has(id)) _roles.set(id, []); _roles.get(id).push(t); };
+  EN.forEach(e => add(e[3], entryText(e)));
+  return _roles; }
+function HOOKIDX(){ if (_hookIdx) return _hookIdx; _hookIdx = new Map(HK.map((x, i) => [x[0], i])); return _hookIdx; }
+function hookListeners(hi){ const out = []; [hi, ...HK[hi][4]].forEach(j => HK[j][3].forEach(l => out.push([j, ...l]))); return out; }
+function hookFirers(hi){ const out = []; [hi, ...HK[hi][4]].forEach(j => HK[j][2].forEach(f => out.push([j, ...f]))); return out; }
+
+
+/* ---------------- entry gates: how an attacker reaches an entry point, and checks seen along a path ---------------- */
+let _gates, _incGuards = new Map();
+const LVL = {public: ['p-bad', 'no login'], 'public?': ['p-bad', 'no access rule found'], login: ['p-warn', 'login required'], perm: ['p-warn', 'permission check'], token: ['p-warn', 'API token / credentials'], content: ['p-tag', 'stored content'], internal: ['p-tag', 'internal'], file: ['p-tag', 'direct request'], guess: ['p-tag', 'guessed (routing not read)']};
+const lvlOf = k => LVL[k] || ['p-tag', k];
+const loginRx = D.capcfg.loginRx ? new RegExp(D.capcfg.loginRx, 'i') : null, nonceRx = D.capcfg.nonceRx ? new RegExp(D.capcfg.nonceRx, 'i') : null;
+function incGuards(fid){ /* guards in the top-level code of fid and of every file it includes (transitively) */
+  if (_incGuards.has(fid)) return _incGuards.get(fid);
+  const seen = new Set([fid]), q = [fid], out = [];
+  while (q.length){ const u = q.shift(); if (isTop(u)) D.G[u].forEach(([g, a, l]) => out.push([u, g, a, l])); pairs(D.I[u]).concat(pairs(D.IG[u])).forEach(([v]) => { if (!seen.has(v)){ seen.add(v); q.push(v); } }); }
+  _incGuards.set(fid, out); return out; }
+function GATES(){ if (_gates) return _gates; _gates = new Map(); const add = (id, g) => { if (id < 0) return; if (!_gates.has(id)) _gates.set(id, []); _gates.get(id).push(g); };
+  EN.forEach((e, ei) => { const g = {k: e[0], t: (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], lvl: e[5], perm: e[6], permText: e[7], note: e[10], ri: e[11] >= 0 ? e[11] : undefined, ei};
+    if (e[0] === 'Entry file' && e[5] === 'file'){ const ig = incGuards(e[3]); g.inc = ig;
+      if (loginRx && ig.some(x => loginRx.test(x[1]))){ g.lvl = 'login'; g.note = 'Reachable by a direct HTTP request; a login check runs in its include chain (' + ig.filter(x => loginRx.test(x[1])).map(x => x[1]).slice(0, 2).join(', ') + ').'; } }
+    add(e[3], g); });
+  return _gates; }
+const guardCode = (g, a) => h('code', null, g + '(' + a + ')');
+function gateRow(x){ const [cls, lab] = lvlOf(x.lvl);
+  const r = h('div', {class:'row'}, h('span', {class:'pill ' + cls, style:'margin-left:0'}, lab), h('b', null, x.k), h('code', null, x.t));
+  if (x.perm >= 0 || x.permText){ r.append(h('span', {class:'meta'}, 'gate:'), x.perm >= 0 ? fnLink(x.perm) : h('code', null, x.permText)); }
+  if (x.ri !== undefined){ const rt = D.routes[x.ri]; if (rt && rt.batch) r.append(h('span', {class:'pill p-warn', title:'allow_batch v1: also callable through POST /batch/v1'}, 'batch')); r.append(h('button', {class:'lk', onclick: e => { e.stopPropagation(); openRoute(x.ri); }}, 'details')); }
+  const rows = [r, h('div', {class:'row meta'}, x.note)];
+  if (x.perm >= 0){ const g = D.G[x.perm];
+    rows.push(h('div', {class:'row'}, h('span', {class:'meta'}, 'Checks inside the permission callback:'), g.length ? g.slice(0, 6).map(([gn, a]) => guardChip(gn, a)) : h('span', {class:'pill p-warn', style:'margin-left:0'}, 'none directly: it calls helpers or allows everyone; open it to check'))); }
+  if (x.inc && x.inc.length) rows.push(h('div', {class:'row'}, h('span', {class:'meta'}, 'Checks in the top-level code it includes:'), x.inc.slice(0, 8).map(([u, gn, a, l]) => h('span', null, guardChip(gn, a), h('span', {class:'meta'}, ' ' + FILES[F[u][1]][0] + ':' + l)))));
+  return rows; }
+const lineOf = why => { const m = /\(line (\d+)\)/.exec(why || ''); return m ? +m[1] : null; };
+function gateBox(nodes){ /* nodes: [[id, edge-to-next text]], entry first */
+  const ids = nodes.map(x => x[0]);
+  const box = h('div', {class:'gate'}), g = GATES().get(ids[0]);
+  if (g) g.slice(0, 6).forEach(x => box.append(...gateRow(x)));
+  else box.append(h('div', {class:'row meta'}, 'The start of this path is not a known entry point. Use "Entry points that reach end" to see how it can be reached.'));
+  if (g && g.length > 6) box.append(h('div', {class:'row meta'}, (g.length - 6) + ' more registrations of the same callback.'));
+  const before = [], after = [];
+  nodes.forEach(([id, why], i) => { const L = i < nodes.length - 1 ? lineOf(why) : null;
+    D.G[id].forEach(([gn, a, l]) => (L === null || l < L ? before : after).push([id, gn, a, l, L, i === nodes.length - 1])); });
+  const chip = ([id, gn, a, l, L, last]) => h('span', null, guardChip(gn, a), h('span', {class:'meta'}, ' in '), fnLink(id), h('span', {class:'meta'}, ':' + l + (last ? ' (end function)' : L ? ' (before the call at ' + L + ')' : '')));
+  box.append(h('div', {class:'row'}, h('span', {class:'meta'}, 'Checks before the next call on the path:'),
+    before.length ? before.slice(0, 10).map(chip) : h('span', {class:'pill p-bad', style:'margin-left:0'}, 'none found'), before.length > 10 ? h('span', {class:'meta'}, '+' + (before.length - 10) + ' more') : null));
+  if (after.length) box.append(h('div', {class:'row', style:'opacity:.65'}, h('span', {class:'meta'}, 'Checks after the call (they do not guard it):'), after.slice(0, 6).map(([id, gn, a, l, L]) => h('span', null, h('code', null, gn + '(' + a + ')'), h('span', {class:'meta'}, ' in '), fnLink(id), h('span', {class:'meta'}, ':' + l + ' (call at ' + L + ')')))));
+  box.append(h('div', {class:'row meta'}, '"Before" compares line numbers in the same function: a check on an earlier line can still sit on another branch. ' + T('roles_note', D.roles.length ? 'Roles come from the default role definitions in the code; configuration and extensions can change them.' : 'Checks are matched by name (profile lists and a naming heuristic); confirm what each one tests.')));
+  return box; }
+
+/* ---------------- graph search ---------------- */
+function forward(u, o, emit){
+  pairs(D.C[u]).forEach(([v, l]) => emit(v, 'calls (line ' + l + ')', 'call'));
+  if (o.probable) pairs(D.Q[u]).forEach(([v, l]) => emit(v, 'probably calls (line ' + l + ')', 'probable'));
+  if (o.overrides) pairs(D.O[u]).forEach(([v, l]) => emit(v, 'may call subclass override (line ' + l + ')', 'override'));
+  if (o.refs) pairs(D.R[u]).forEach(([v, l]) => emit(v, 'passes as callback (line ' + l + ')', 'ref'));
+  if (o.includes) pairs(D.I[u]).forEach(([v, l]) => emit(v, 'includes ' + FILES[F[v][1]][0] + ' (line ' + l + ')', 'include'));
+  if (o.includes) pairs(D.IG[u]).forEach(([v, l]) => emit(v, 'probably includes ' + FILES[F[v][1]][0] + ' (line ' + l + ', path guessed)', 'incguess'));
+  if (o.dispatch) pairs(D.X[u]).forEach(([v, l]) => emit(v, 'dispatches: ' + (D.xNote[u] || 'callback') + ' (line ' + l + ')', 'dispatch'));
+  if (o.hooks) (FIRESOF().get(u) || []).forEach(([hi, l]) => hookListeners(hi).forEach(x => { if (x[2] >= 0) emit(x[2], 'fires hook ' + HK[hi][0] + ' (line ' + l + ')', 'hook'); }));
+  if (o.ambiguous) for (let i = 0; i < D.A[u].length; i += 2) (METHBYNAME().get(D.A[u][i].toLowerCase()) || []).forEach(v => emit(v, 'may call ->' + D.A[u][i] + ' (line ' + D.A[u][i + 1] + ')', 'ambiguous'));
+}
+function reverse(v, o, emit){
+  (CALLERS().get(v) || []).forEach(([u, l, k]) => { if (k === 'call' || (k === 'probable' && o.probable) || (k === 'ref' && o.refs) || (k === 'override' && o.overrides) || (k === 'include' && o.includes) || (k === 'incguess' && o.includes) || (k === 'dispatch' && o.dispatch)) emit(u, (k === 'call' ? 'calls' : k === 'probable' ? 'probably calls' : k === 'override' ? 'may call subclass override' : k === 'include' ? 'includes ' + FILES[F[v][1]][0] : k === 'incguess' ? 'probably includes ' + FILES[F[v][1]][0] : k === 'dispatch' ? 'dispatches: ' + (D.xNote[u] || 'callback') : 'passes as callback') + ' (line ' + l + ')', k); });
+  if (o.hooks) (REGON().get(v) || []).forEach(([hi]) => hookFirers(hi).forEach(x => emit(x[1], 'fires hook ' + HK[x[0]][0] + ' (line ' + x[2] + ')', 'hook')));
+  if (o.ambiguous && F[v][4] >= 0) (AMBBYNAME().get(F[v][0].toLowerCase()) || []).forEach(([u, l]) => emit(u, 'may call ->' + F[v][0] + ' (line ' + l + ')', 'ambiguous'));
+}
+/* Weighted shortest paths: direct calls are preferred over guesses and broad hook hops. */
+const WEIGHT = {call: 1, include: 1, incguess: 2, probable: 2, ref: 2, dispatch: 2, override: 4, hook: 4, ambiguous: 6};
+function search(start, dir, o, maxCost, stopAt){
+  const dist = new Map([[start, 0]]), par = new Map([[start, null]]), heap = [[0, start]];
+  const push = x => { heap.push(x); let i = heap.length - 1; while (i > 0){ const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length){ heap[0] = last; let i = 0; for (;;){ const l = 2 * i + 1, r = l + 1; let m = i;
+    if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+  while (heap.length){ const [d, u] = pop(); if (d > dist.get(u)) continue; if (u === stopAt) break;
+    (dir === 'f' ? forward : reverse)(u, o, (v, why, kind) => { if (o.block && o.block.has(v)) return; const nd = d + WEIGHT[kind]; if (nd <= maxCost && (!dist.has(v) || nd < dist.get(v))){ dist.set(v, nd); par.set(v, [u, why]); push([nd, v]); } }); }
+  par.dist = dist; return par; }
+function pathTo(par, node){ const p = []; let cur = node; while (cur !== undefined && cur !== null){ const e = par.get(cur); p.push([cur, e ? e[1] : null]); cur = e ? e[0] : null; } return p; }
+function renderPath(nodes){ const box = h('div', {class:'path'});
+  nodes.forEach(([id, why], i) => { if (i) box.append(h('span', {class:'via'}, '→ ' + (nodes[i - 1][1] || '') + ' →')); box.append(fnLink(id), ...badges(id)); });
+  return h('div', null, box, gateBox(nodes)); }
+
+/* ---------------- header ---------------- */
+document.getElementById('pname').textContent = D.name; document.getElementById('ver').textContent = D.version || '';
+document.title = D.name + (D.version ? ' ' + D.version : '') + ' – code map';
+document.getElementById('subline').textContent = 'Generated ' + D.generated + ' by Code-Mapper from ' + (D.langs.join(', ') || 'source') + ' code' + (D.frameworks.length ? ' (' + D.frameworks.join(', ') + ')' : '') + '. The code is parsed, never run. '
+  + 'Every path is relative to the analysed folder, so the map works with any copy of the same release.' + (REFCFG ? ' Function and hook names link to the ' + REFCFG.name + '.' : '');
+Object.entries(D.totals).forEach(([k, v]) => document.getElementById('stats').append(h('span', {class:'stat'}, k + ': ', h('b', null, fmt(v)))));
+
+/* ---------------- drawer ---------------- */
+const drawer = document.getElementById('drawer'), dbody = document.getElementById('dbody'), dtitle = document.getElementById('dtitle');
+let hist = [];
+function show(title, nodes, fn){ hist.push(fn); dtitle.textContent = title; dbody.replaceChildren(...nodes.filter(Boolean)); dbody.scrollTop = 0; drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); }
+document.getElementById('dclose').onclick = () => { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); hist = []; setLink(TAB); };
+document.getElementById('dlink').onclick = e => { const t = '#' + LINK; if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => { e.target.textContent = 'copied'; setTimeout(() => { e.target.textContent = 'link'; }, 1200); }, () => {}); };
+document.getElementById('dback').onclick = () => { if (hist.length > 1){ hist.pop(); const f = hist.pop(); f(); } };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') document.getElementById('dclose').click(); });
+const H5 = t => h('h5', null, t);
+const LIMIT = 400;
+function list(rows, render, empty){ if (!rows.length) return h('div', {class:'empty'}, empty || 'None.');
+  const l = h('div', {class:'list'}, rows.slice(0, LIMIT).map(render)); if (rows.length > LIMIT) l.append(h('div', {class:'meta'}, (rows.length - LIMIT) + ' more not shown'));
+  return l; }
+
+function openFn(id){
+  const f = F[id]; if (!f) return;
+  setLink('fn=' + encodeURIComponent(fnKey(id)));
+  const url = refUrl(id), roles = ROLES().get(id) || [];
+  const reachBox = h('div');
+  const callers = (CALLERS().get(id) || []);
+  const fires = FIRESOF().get(id) || [], reg = REGON().get(id) || [];
+  const incs = D.includes.filter(x => x[0] === id);
+  const ci = f[4];
+  show(fnName(id), [
+    h('div', null, ...badges(id)),
+    h('div', {class:'kv'},
+      h('div', null, 'Location'), h('div', null, locOf(id), h('span', {class:'meta'}, ' lines ' + f[2] + '–' + f[3])),
+      ci >= 0 ? h('div', null, 'Class') : null, ci >= 0 ? h('div', null, h('button', {class:'lk', onclick: () => openClass(ci)}, CL[ci][1]), CL[ci][5] ? h('span', {class:'meta'}, ' extends ' + CL[ci][5]) : null) : null,
+      h('div', null, 'Subsystem'), h('div', null, FILES[f[1]][1]),
+      f[6] ? h('div', null, 'Since') : null, f[6] ? h('div', null, f[6]) : null,
+      D.vis[id] ? h('div', null, 'Modifiers') : null, D.vis[id] ? h('div', null, D.vis[id]) : null,
+      (D.attrs[id] || []).length ? h('div', null, 'Attributes') : null, (D.attrs[id] || []).length ? h('div', null, D.attrs[id].map(a => h('div', null, h('code', null, a)))) : null,
+      f[5] ? h('div', null, 'Summary') : null, f[5] ? h('div', null, f[5]) : null),
+    refLink(url),
+    h('div', {class:'toolbar'},
+      h('button', {class:'btn', onclick: () => findEntries(id, reachBox)}, 'Which entry points reach this?'),
+      h('button', {class:'btn', onclick: () => { CONN.from = id; go('conn'); }}, 'Use as path start'),
+      h('button', {class:'btn', onclick: () => { CONN.to = id; go('conn'); }}, 'Use as path end')),
+    reachBox,
+    roles.length ? H5('Entry-point roles') : null, roles.length ? list(roles, r => h('div', {class:'row'}, r)) : null,
+    D.changed[id] ? H5('Changed in ' + D.version + ' (from its docblock)') : null, D.changed[id] ? list(D.changed[id], c => h('div', {class:'row'}, h('span', {class:'pill p-new', style:'margin-left:0'}, c[0]), c[1])) : null,
+    D.xNote[id] ? H5('Dispatcher') : null, D.xNote[id] ? h('div', {class:'row'}, D.xNote[id] + ' — ' + D.X[id].length / 2 + ' registered handlers (followed in Connections as "dispatcher" edges).') : null,
+    ...fnFlowSections(id),
+    H5('Permission & nonce checks inside this function (' + D.G[id].length + ')'),
+    list(D.G[id], ([g, a, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('code', null, g + '(' + a + ')')), 'None inside this function — checks may happen in callers (see "Called by").'),
+    H5('Request input read here (' + D.S[id].length + ')'),
+    list(D.S[id], ([k, key, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, k), key ? h('code', null, key) : null)),
+    H5('Security-relevant calls (' + D.K[id].length + ')'),
+    list(D.K[id], ([c, w, l, t]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, c), h('code', null, t))),
+    H5('Calls (' + D.C[id].length / 2 + ')'),
+    list(pairs(D.C[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v), ...badges(v))),
+    D.Q[id].length ? H5('Probable calls — receiver type unknown, unique method name (' + D.Q[id].length / 2 + ')') : null,
+    D.Q[id].length ? list(pairs(D.Q[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v))) : null,
+    D.O[id].length ? H5('Subclass overrides this may reach — late binding (' + D.O[id].length / 2 + ')') : null,
+    D.O[id].length ? list(pairs(D.O[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v))) : null,
+    D.A[id].length ? H5('Method calls with ambiguous target (' + D.A[id].length / 2 + ')') : null,
+    D.A[id].length ? list(pairs(D.A[id]), ([n, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('button', {class:'lk', onclick: () => openCandidates(n)}, '->' + n + '()'), h('span', {class:'meta'}, (METHBYNAME().get(n.toLowerCase()) || []).length + ' candidates'))) : null,
+    D.R[id].length ? H5('Passes functions as callbacks (' + D.R[id].length / 2 + ')') : null,
+    D.R[id].length ? list(pairs(D.R[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v))) : null,
+    H5('Called by (' + callers.length + ')'),
+    list(callers, ([u, l, k]) => h('div', {class:'row'}, fnLink(u), h('span', {class:'meta'}, 'line ' + l), k !== 'call' ? h('span', {class:'pill p-tag'}, k === 'ref' ? 'as callback' : k === 'override' ? 'via override' : 'probable') : null, ...badges(u)), 'No direct callers found — it may run through a hook (see below) or be called dynamically.'),
+    H5('Hooks fired here (' + fires.length + ')'),
+    list(fires, ([hi, l, kind]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), hookLink(hi), h('span', {class:'cat'}, kind), h('span', {class:'meta'}, hookListeners(hi).length + ' callbacks'))),
+    H5('Registered as a callback on hooks (' + reg.length + ')'),
+    list(reg, ([hi, owner, l, pri]) => h('div', {class:'row'}, hookLink(hi), h('span', {class:'meta'}, 'priority ' + pri + ', registered in'), fnLink(owner))),
+    incs.length ? H5('Includes') : null, incs.length ? list(incs, ([o, l, t, e, dyn, gs]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), t >= 0 ? fileLink(t) : h('code', null, e), gs ? h('span', {class:'pill p-tag', title: e}, 'path guessed') : dyn ? h('span', {class:'pill p-warn'}, 'dynamic path') : null)) : null,
+  ], () => openFn(id));
+}
+function fnFlowSections(id){
+  const out = [], fl = FLOWSBY().get(id) || [], ps = D.psum[id] || [], ox = OUTBY().get(id) || [], sq = SQLBY().get(id) || [], st = STOREBY().get(id) || [];
+  if (fl.length) out.push(H5('Data flows from input read here (' + fl.length + ')'), list(fl, i => { const r = D.flows[i]; return h('div', {class:'row'}, h('code', null, srcLabel(r[0])), h('span', {class:'meta'}, '→'), sinkCell(r[2]), ...sansPills(r[3]), ...flagPills(r[8]).filter(Boolean), h('button', {class:'lk', onclick: () => openFlow(i)}, 'chain')); }));
+  if (ps.length) out.push(H5('Parameters that reach sinks (' + ps.length + (ps.length >= 60 ? '+' : '') + ')'), list(ps, ([p, sid, si, v, vl, vp, hops, g]) => h('div', {class:'row'}, h('code', null, (D.PN[id] || [])[p] || 'parameter ' + (+p + 1)), h('span', {class:'meta'}, '→'), sinkCell(sid), h('span', {class:'meta'}, 'in'), fnLink(SINK[sid][0]), ...sansPills(si), ...flagPills(g).filter(Boolean),
+    v >= 0 ? h('button', {class:'lk', onclick: () => { const op = () => show('Parameter flow: ' + fnName(id), [renderChain(chainFrom(id, v, vl, vp, sid), sid)], op); op(); }}, 'chain') : null)));
+  if (sq.length) out.push(H5('SQL built without prepare() (' + sq.length + ')'), list(sq, ([i, l, c, iss]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('code', null, c), iss.map(x => h('code', null, x)))));
+  if (ox.length) out.push(H5('Output without escaping (' + ox.length + ')'), list(ox, ([i, l, ctx, labs, txt]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'pill p-tag', style:'margin-left:0'}, ctx), h('code', null, txt), h('span', {class:'meta'}, labs.map(outLabel).join(', ')))));
+  if (st.length) out.push(H5('Stored data read / written here (' + st.length + ')'), list(st, ([kind, key, fid, l, op]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, op === 'w' ? 'write' : op === 'r' ? 'read' : 'register'), h('code', null, kind + ':' + key))));
+  return out; }
+function findEntries(id, box){
+  const o = {hooks: true, probable: true, overrides: true, refs: true, includes: true, dispatch: true, ambiguous: false};
+  const par = search(id, 'r', o, 40);
+  const roles = ROLES(); const hits = [];
+  par.forEach((_, n) => { if (roles.has(n)) hits.push(n); });
+  const paths = hits.map(n => pathTo(par, n)).sort((a, b) => par.dist.get(a[0][0]) - par.dist.get(b[0][0]));
+  box.replaceChildren(h('h5', null, 'Entry points that reach this (' + paths.length + ', shortest path each)'),
+    h('div', {class:'meta'}, 'Follows calls, includes, dispatchers, probable calls, callbacks and hooks (ambiguous method calls are not followed), preferring direct calls. Path weight limit 40. Open the Connections tab to change this.'),
+    paths.length ? h('div', {class:'list', style:'max-height:420px'}, paths.slice(0, 150).map(p => h('div', null, h('div', {class:'meta'}, (roles.get(p[0][0]) || []).join(' · ') + ' · weight ' + par.dist.get(p[0][0])), renderPath(p)))) : h('div', {class:'empty'}, 'No entry point found within path weight 40.'));
+}
+function openCandidates(name){
+  const c = METHBYNAME().get(name.toLowerCase()) || [];
+  show('->' + name + '() candidates', [h('div', {class:'meta'}, c.length + ' methods share this name; the receiver type is not known statically.'), list(c, v => h('div', {class:'row'}, fnLink(v), locOf(v)))], () => openCandidates(name));
+}
+function openClass(ci){
+  const c = CL[ci]; const ms = (FNBYFILE().get(c[2]) || []).filter(i => F[i][4] === ci);
+  const subs = CL.map((x, i) => [x, i]).filter(([x]) => x[5] && x[5].toLowerCase() === c[1].toLowerCase());
+  show(c[0] + ' ' + c[1], [
+    h('div', {class:'kv'}, h('div', null, 'Location'), h('div', null, fileLink(c[2], c[3])), c[5] ? h('div', null, 'Extends') : null, c[5] ? h('div', null, c[5]) : null,
+      c[6].length ? h('div', null, 'Implements') : null, c[6].length ? h('div', null, c[6].join(', ')) : null, c[7].length ? h('div', null, 'Traits') : null, c[7].length ? h('div', null, c[7].join(', ')) : null,
+      c[9] ? h('div', null, 'Since') : null, c[9] ? h('div', null, c[9]) : null, c[8] ? h('div', null, 'Summary') : null, c[8] ? h('div', null, c[8]) : null),
+    refLink(classUrl(ci)), (c[10] || []).length ? h('div', {class:'kv'}, h('div', null, 'Attributes'), h('div', null, c[10].map(a => h('div', null, h('code', null, a))))) : null,
+    c[11] && c[11] !== c[1] ? h('div', {class:'meta'}, 'Full name: ' + c[11]) : null,
+    H5('Methods (' + ms.length + ')'), list(ms, i => h('div', {class:'row'}, h('span', {class:'ln'}, F[i][2]), fnLink(i, F[i][0] + '()'), ...badges(i))),
+    subs.length ? H5('Subclasses') : null, subs.length ? list(subs, ([x, i]) => h('div', {class:'row'}, h('button', {class:'lk', onclick: () => openClass(i)}, x[1]))) : null,
+  ], () => openClass(ci));
+}
+function openHook(hi){
+  const x = HK[hi]; setLink('hook=' + encodeURIComponent(x[0])); const lis = hookListeners(hi), fir = hookFirers(hi);
+  show('Hook: ' + x[0], [
+    h('div', null, x[1] ? h('span', {class:'pill p-tag'}, 'name built at runtime') : null, x[6] && x[6].startsWith(D.version) ? h('span', {class:'pill p-new'}, 'new in ' + D.version) : null),
+    h('div', {class:'kv'}, x[6] ? h('div', null, 'Since') : null, x[6] ? h('div', null, x[6]) : null, x[5] ? h('div', null, 'Summary') : null, x[5] ? h('div', null, x[5]) : null),
+    refLink(hookUrl(x[0])),
+    x[4].length ? H5('Linked names (pattern match)') : null, x[4].length ? list(x[4], j => h('div', {class:'row'}, hookLink(j))) : null,
+    H5('Fired at (' + fir.length + ')'), list(fir, ([j, fid, l, kind]) => h('div', {class:'row'}, fnLink(fid), h('span', {class:'meta'}, 'line ' + l), h('span', {class:'cat'}, kind), j !== hi ? h('span', {class:'meta'}, 'as ' + HK[j][0]) : null), 'Not fired in the analysed code (extension-facing, or fired under a runtime-built name).'),
+    H5('Callbacks in the analysed code (' + lis.length + ')'), list(lis, ([j, owner, cb, txt, l, pri]) => h('div', {class:'row'}, cb >= 0 ? fnLink(cb) : h('code', null, txt), h('span', {class:'meta'}, 'priority ' + pri + ' · registered in'), fnLink(owner), h('span', {class:'meta'}, 'line ' + l), j !== hi ? h('span', {class:'meta'}, 'as ' + HK[j][0]) : null), 'None in the analysed code. Extensions can register callbacks at runtime.'),
+  ], () => openHook(hi));
+}
+function openFile(fi){
+  const f = FILES[fi]; setLink('file=' + encodeURIComponent(f[0])); const ids = FNBYFILE().get(fi) || [];
+  const incBy = D.includes.filter(x => x[2] === fi);
+  const jk = D.jsk.filter(x => x[1] === fi), jr = D.jsr.filter(x => x[1] === fi);
+  show(f[0], [
+    h('div', {class:'kv'}, h('div', null, 'Path'), h('div', null, h('code', null, f[0]), copyBtn(f[0])), h('div', null, 'Subsystem'), h('div', null, f[1]),
+      h('div', null, 'Lines'), h('div', null, fmt(f[2])), h('div', null, 'Type'), h('div', null, f[3] === 'php' ? 'PHP' : f[3] === 'minjs' ? 'Minified JS' : 'JavaScript')),
+    ids.length ? H5('Functions & methods (' + (ids.length - 1) + ') and top-level code') : null,
+    ids.length ? list(ids, i => h('div', {class:'row'}, h('span', {class:'ln'}, F[i][2]), fnLink(i, isTop(i) ? '(top-level code)' : fnName(i)), ...badges(i))) : null,
+    incBy.length ? H5('Included by (' + incBy.length + ')') : null, incBy.length ? list(incBy, ([o, l]) => h('div', {class:'row'}, fnLink(o), h('span', {class:'meta'}, 'line ' + l))) : null,
+    jk.length ? H5('JavaScript sink sites (' + jk.length + ')') : null, jk.length ? list(jk, ([c, , l, t]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, c), h('code', null, t))) : null,
+    jr.length ? H5('Endpoint paths referenced (' + jr.length + ')') : null, jr.length ? list(jr, ([p, , l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('code', null, p))) : null,
+  ], () => openFile(fi));
+}
+
+/* ---------------- tabs ---------------- */
+const main = document.getElementById('main');
+
+const R = {};
+/* ---------------- checks: capability → lowest default role, nonce / login checks (profile driven) ---------------- */
+const ROLE_NAMES = D.roles.map(r => r[0]);
+let _capRole;
+function capRoleIdx(c){ if (!_capRole){ _capRole = new Map(); D.roles.forEach(([r, caps], i) => caps.forEach(cp => { if (!_capRole.has(cp)) _capRole.set(cp, i); })); } return _capRole.has(c) ? _capRole.get(c) : -1; }
+const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+const CAPG = D.capcfg.guards || {}, CAPP = Object.entries(D.capcfg.prefix || {}).sort((a, b) => b[0].length - a[0].length);
+function capInfo(g, a){
+  const gl = g.replace(/^->/, '').toLowerCase();
+  if (nonceRx && nonceRx.test(gl)) return ['p-tag', 'request forgery check (not a permission)'];
+  if (loginRx && loginRx.test(gl)) return ['p-warn', 'login check'];
+  if (gl === 'is_super_admin') return ['p-ok', 'super admin'];
+  const pt = /->cap->(\w+)/.exec(a || '');
+  if (pt) return ['p-tag', 'post type capability ' + pt[1] + ' (role depends on the post type)'];
+  const args = (a || '').split(/,(?![^(\[]*[)\]])/), ai = CAPG[gl] !== undefined ? CAPG[gl] : 0;
+  const m = /^\s*['"]([^'"]+)['"]/.exec(args[ai] || args[0] || '');
+  if (!m) return CAPG[gl] !== undefined || D.roles.length ? null : ['p-tag', 'check (matched by name)'];
+  const cap = m[1];
+  const pre = CAPP.find(([p]) => cap.startsWith(p));
+  if (pre) return ['p-warn', cap + ': ' + pre[1]];
+  if (!D.roles.length) return ['p-tag', cap];
+  if (cap === 'exist') return ['p-warn', 'exist: every user (WP_User::has_cap grants it)'];
+  const meta = (D.metacaps || {})[cap], prims = (meta || [cap]).filter(c => c !== 'do_not_allow');
+  const lv = prims.map(capRoleIdx).filter(x => x >= 0);
+  if (!lv.length) return ['p-ok', cap + ': ' + (prims.length ? 'not in default roles (administrator-level or custom roles)' : 'nobody (do_not_allow)')];
+  const lo = Math.min(...lv), hi = Math.max(...lv);
+  return [lo <= 1 ? 'p-warn' : 'p-ok', cap + ': ' + cap1(ROLE_NAMES[lo]) + '+' + (meta && hi > lo ? ' (up to ' + cap1(ROLE_NAMES[hi]) + ', depending on the object)' : ''), prims.join(', ')];
+}
+function guardChip(gn, a, extra){ const ci = capInfo(gn, a);
+  return h('span', {style:'display:inline-flex;align-items:center;gap:3px', class: extra || ''}, h('code', null, gn + '(' + a + ')'), ci ? h('span', {class:'pill ' + ci[0], title: ci[2] ? 'may require: ' + ci[2] : ''}, ci[1]) : null); }
+
+/* ---------------- data flows ---------------- */
+const SINK = D.sinks, SANS = D.sans;
+const isStored = s => s.includes('|');
+function srcKind(s){ if (isStored(s)) return 'Stored data (' + s.split('|')[0] + ')'; if (s.startsWith('REST')) return 'REST request'; const m = /^(\$_\w+)/.exec(s); return m ? m[1] : s.replace(/\[.*$/, '').replace(/\(.*$/, ''); }
+const srcLabel = s => isStored(s) ? s.replace('|', ': ') : s;
+let _flowsBy;
+function FLOWSBY(){ if (!_flowsBy){ _flowsBy = new Map(); D.flows.forEach((r, i) => { if (!_flowsBy.has(r[1])) _flowsBy.set(r[1], []); _flowsBy.get(r[1]).push(i); }); } return _flowsBy; }
+function byFid(arr, key){ const m = new Map(); arr.forEach(r => { const k = r[key]; if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return m; }
+let _outBy, _sqlBy, _storeBy;
+const OUTBY = () => _outBy || (_outBy = byFid(D.outx, 0)), SQLBY = () => _sqlBy || (_sqlBy = byFid(D.sqlx, 0)), STOREBY = () => _storeBy || (_storeBy = byFid(D.store, 2));
+function chainFrom(start, v, l, p, sid){
+  const steps = [[start, null]]; let guard = 0;
+  while (v >= 0 && guard++ < 50){
+    steps[steps.length - 1][1] = 'passes it at line ' + l + ' as ' + ((D.PN[v] || [])[p] || 'parameter ' + (p + 1));
+    steps.push([v, null]);
+    const e = ((D.ps[v] || {})[p] || []).find(x => x[0] === sid);
+    if (!e){ steps.push([-1, null]); break; }
+    v = e[2]; l = e[3]; p = e[4];
+  }
+  return steps; }
+const sansPills = si => SANS[si].length ? SANS[si].map(s => h('span', {class:'pill p-ok', style:'margin-left:0'}, s)) : [h('span', {class:'pill p-bad', style:'margin-left:0'}, 'none')];
+const flagPills = g => [g & 1 ? h('span', {class:'pill p-warn', title:'One hop is a late-binding edge to a subclass override; the real object may be a different class.'}, 'override guess') : null, g & 2 ? h('span', {class:'pill p-tag', title:'Passes through a hook to a core callback registered on it.'}, 'via hook') : null];
+function sinkCell(sid){ const s = SINK[sid]; return h('span', null, h('span', {class:'cat'}, s[2]), ' ', h('code', null, s[3]), s[4] ? h('span', {class:'meta'}, ' (' + s[4] + ')') : null); }
+function renderChain(steps, sid){ const s = SINK[sid];
+  const box = h('div', {class:'path'});
+  steps.forEach(([id, why], i) => { if (id < 0){ box.append(h('span', {class:'via'}, '… (chain beyond this step not stored)')); return; }
+    box.append(fnLink(id)); if (why) box.append(h('span', {class:'via'}, '→ ' + why + ' →')); });
+  box.append(h('span', {class:'via'}, '→ at line ' + s[1] + ':'), sinkCell(sid));
+  return box; }
+function openFlow(i){
+  const r = D.flows[i], s = SINK[r[2]];
+  setLink('flow=' + i);
+  const reach = h('div');
+  const srcLines = (D.S[r[1]] || []).filter(x => r[0].includes(x[1] || '\u0000')).map(x => x[2]);
+  show('Data flow: ' + srcLabel(r[0]) + ' → ' + s[2], [
+    h('div', {class:'kv'},
+      h('div', null, 'Source'), h('div', null, h('code', null, srcLabel(r[0])), h('span', {class:'meta'}, ' (' + srcKind(r[0]) + ')' + (srcLines.length ? ' read at line ' + srcLines.slice(0, 3).join(', ') : ''))),
+      h('div', null, 'Read in'), h('div', null, fnLink(r[1]), ' ', locOf(r[1])),
+      h('div', null, 'Sink'), h('div', null, sinkCell(r[2]), ' ', locOf(s[0], s[1])),
+      h('div', null, 'Sanitisers'), h('div', null, ...sansPills(r[3])),
+      h('div', null, 'Hops'), h('div', null, String(r[7]), ...flagPills(r[8]).filter(Boolean))),
+    H5('Chain'), renderChain(chainFrom(r[1], r[4], r[5], r[6], r[2]), r[2]),
+    h('p', {class:'meta'}, 'Sanitisers are the escaping, sanitising or casting functions applied anywhere along the chain. A listed sanitiser may not suit the sink (' + T('sanitiser_caveat', 'for example HTML escaping before SQL') + '). Read the code to confirm.'),
+    h('div', {class:'toolbar'},
+      h('button', {class:'btn', onclick: () => findEntries(r[1], reach)}, 'Which entry points reach ' + fnName(r[1]) + '?'),
+      h('button', {class:'btn', onclick: () => { CONN.from = r[1]; CONN.to = s[0]; go('conn'); }}, 'Open as a path in Connections')),
+    reach], () => openFlow(i));
+}
+const DF = {src: '', cat: '', noSan: true, ovr: false, fn: null};
+R.dflow = () => {
+  main.append(h('p', {class:'hint'}, 'Where request data and stored data reach security-relevant calls. Each row is one source read in one function, followed through assignments, return values, function parameters and hooks to a sink. Sources: request parameters, bodies, headers, cookies and uploads as the language and framework expose them, and stored data (session, options, settings, meta) for second-order flows. Sinks: SQL, output, files, HTTP, redirects, headers, mail, privilege changes, deserialisation, commands, templates and more. The analysis is static and approximate: it does not follow array keys precisely, assumes a value assigned in a branch may reach later code, and caps each function at 400 flows. Flows that rely on a subclass-override guess are hidden by default.'));
+  const kinds = [...new Set(D.flows.map(r => srcKind(r[0])))].sort(), cats = [...new Set(D.flows.map(r => SINK[r[2]][2]))].sort();
+  const sel = (opts, key, all) => { const s = h('select', {onchange: e => { DF[key] = e.target.value; draw(); }}, h('option', {value:''}, all), opts.map(o => h('option', {value:o}, o))); s.value = DF[key]; return s; };
+  const chk = (key, label) => { const c = h('input', {type:'checkbox', onchange: e => { DF[key] = e.target.checked; draw(); }}); c.checked = DF[key]; return h('label', null, c, label); };
+  const out = h('div');
+  const draw = () => {
+    const rows = []; D.flows.forEach((r, i) => { if ((DF.src && srcKind(r[0]) !== DF.src) || (DF.cat && SINK[r[2]][2] !== DF.cat) || (DF.noSan && SANS[r[3]].length) || (!DF.ovr && (r[8] & 1)) || (DF.fn !== null && r[1] !== DF.fn)) return; rows.push(i); });
+    out.replaceChildren(DF.fn !== null ? h('div', {class:'meta'}, 'Only flows read in ', fnLink(DF.fn), ' ', h('button', {class:'lk', onclick: () => { DF.fn = null; draw(); }}, '(show all)')) : null,
+      filterTable(['Source', 'Read in', 'Sink', 'Sink location', 'Sanitisers', 'Hops', ''], rows, i => { const r = D.flows[i], s = SINK[r[2]];
+        return h('tr', null, h('td', null, h('code', null, srcLabel(r[0]))), h('td', null, fnLink(r[1])), h('td', null, sinkCell(r[2])), h('td', null, fnLink(s[0]), h('span', {class:'meta'}, ':' + s[1])),
+          h('td', null, ...sansPills(r[3])), h('td', null, String(r[7]), ...flagPills(r[8]).filter(Boolean)), h('td', null, h('button', {class:'btn', onclick: () => openFlow(i)}, 'chain'))); }, 'Filter by source, function, sink…', 800));
+  };
+  main.append(h('div', {class:'toolbar'}, sel(kinds, 'src', 'All sources'), sel(cats, 'cat', 'All sink types'), chk('noSan', 'Only flows with no sanitiser'), chk('ovr', 'Include flows that rely on an override guess')), out);
+  draw();
+  // second-order: request data written to a store key that is read elsewhere and reaches a sink
+  const W = new Map(), Rd = new Map();
+  D.flows.forEach((r, i) => { const s = SINK[r[2]];
+    if (s[2] === 'Stored data write' && !isStored(r[0])) { if (!W.has(s[3])) W.set(s[3], []); W.get(s[3]).push(i); }
+    if (isStored(r[0]) && s[2] !== 'Stored data write') { const k = r[0].replace('|', ':'); if (!Rd.has(k)) Rd.set(k, []); Rd.get(k).push(i); } });
+  const reg = new Map(); D.store.forEach(([kind, key, fid, l, op]) => { if (op.startsWith('reg')) reg.set(kind + ':' + key, op); });
+  const keys = [...W.keys()].filter(k => Rd.has(k)).sort();
+  main.append(h('h2', null, 'Second-order: request data stored, then read into a sink (' + keys.length + ' keys)'),
+    h('p', {class:'hint'}, 'Keys written with request data in one place and read elsewhere into a sink. Only keys spelled out in the code are matched. Who can write each key depends on the writer\'s entry point: open the writer and use "Which entry points reach this?".'),
+    filterTable(['Store key', 'Written from request in', 'Read into', 'Registered'], keys, k => h('tr', null, h('td', null, h('code', null, k)),
+      h('td', null, [...new Set(W.get(k).map(i => D.flows[i][1]))].slice(0, 4).map(u => h('div', null, fnLink(u)))),
+      h('td', null, [...new Set(Rd.get(k).map(i => SINK[D.flows[i][2]][2]))].map(c => h('span', {class:'cat', style:'margin:1px;display:inline-block'}, c)), ' ', h('button', {class:'lk', onclick: () => { DF.src = srcKind(D.flows[Rd.get(k)[0]][0]); DF.noSan = false; go('dflow'); }}, 'flows')),
+      h('td', null, reg.has(k) ? h('span', {class:'pill p-tag'}, reg.get(k) === 'reg-rest' ? 'shown in the API' : 'registered setting') : '')), 'Filter keys…'));
+  const agg = new Map(); D.store.forEach(([kind, key, fid, l, op]) => { const k = kind + ':' + key; if (!agg.has(k)) agg.set(k, {w: 0, r: 0, reg: ''}); const a = agg.get(k); if (op === 'w') a.w++; else if (op === 'r') a.r++; else a.reg = op; });
+  main.append(h('h2', null, 'All stored data keys (' + agg.size + ')'),
+    filterTable(['Key', 'Writes', 'Reads', 'Registered'], [...agg.entries()].sort(), ([k, a]) => h('tr', null, h('td', null, h('code', null, k)), h('td', null, a.w), h('td', null, a.r), h('td', null, a.reg ? h('span', {class:'pill p-tag'}, a.reg === 'reg-rest' ? 'shown in the API' : 'registered') : '')), 'Filter keys…'));
+};
+
+/* ---------------- bug classes ---------------- */
+const BC = {ctx: '', kind: ''};
+function outKind(l){ const t = l[0]; return t === 'Q' ? 'request data' : t === 'P' ? 'parameter' : t === 'S' ? 'stored data' : t === 'R' ? 'function result' : 'variable'; }
+const outLabel = l => l[0] === 'P' ? 'parameter ' + (+l.slice(2) + 1) : l.slice(2).replace('|', ': ');
+R.bugs = () => {
+  const toc = h('div', {class:'toolbar'}); main.append(h('p', {class:'hint'}, 'Starting points for common bug classes, built from the same static facts. Each list is a place to look, not a confirmed problem.'), toc);
+  const sec = (id, title, ...kids) => { toc.append(h('button', {class:'btn', onclick: () => { const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView(); }}, title)); main.append(h('h2', {id}, title), ...kids); };
+  const flowBtn = (cat, label) => h('button', {class:'btn', onclick: () => { DF.cat = cat; DF.src = ''; DF.noSan = true; go('dflow'); }}, label);
+  // object injection
+  const deser = []; F.forEach((_, i) => D.K[i].forEach(k => { if (k[0] === 'Deserialisation') deser.push([i, ...k]); }));
+  sec('b-oi', 'Object injection',
+    h('p', {class:'hint'}, T('magic_hint', 'Deserialisation calls, then magic methods that could serve as gadgets (PHP __wakeup/__destruct/__toString…, Python __reduce__/__setstate__…, .NET deserialisation callbacks). "Throws" marks methods whose body throws or raises (a common hardening).')),
+    flowBtn('Deserialisation', 'Request/stored data reaching deserialisation'),
+    filterTable(['Function', 'Line', 'Call'], deser, ([i, c, w, l, t]) => h('tr', null, h('td', null, fnLink(i)), h('td', null, l), h('td', null, h('code', null, t)))),
+    H5('Magic methods (' + D.magic.length + ')'),
+    filterTable(['Class', 'Method', 'Throws', 'Security-relevant calls inside', ''], D.magic, ([i, thr]) => h('tr', null, h('td', null, CL[F[i][4]][1]), h('td', null, fnLink(i, F[i][0])), h('td', null, thr ? h('span', {class:'pill p-ok'}, 'throws') : ''),
+      h('td', null, [...new Set(D.K[i].map(k => k[0]))].map(c => h('span', {class:'cat', style:'margin:1px;display:inline-block'}, c))), h('td', null, h('button', {class:'lk', onclick: () => { CONN.from = i; CONN.to = null; go('conn'); }}, 'use as path start'))), 'Filter by class or method…'));
+  // SQL
+  sec('b-sql', 'SQL built from values',
+    h('p', {class:'hint'}, T('sql_hint', 'Queries whose SQL text includes a value with no parameter binding, quoting/escaping function or integer cast seen on it, plus ORDER BY / LIMIT / IN () clauses built from values. Variables that name tables are ignored.')),
+    flowBtn('Raw SQL call', 'Request/stored data reaching SQL'),
+    filterTable(['Function', 'Line', 'Call', 'Built from'], D.sqlx, ([i, l, c, iss]) => h('tr', null, h('td', null, fnLink(i)), h('td', null, l), h('td', null, h('code', null, c)), h('td', null, iss.map(x => h('div', null, h('code', null, x))))), 'Filter…'));
+  // output
+  const ctxs = [...new Set(D.outx.map(o => o[2]))].sort(), kinds = ['request data', 'parameter', 'stored data', 'variable', 'function result'];
+  const ob = h('div');
+  const drawOut = () => { const rows = D.outx.filter(o => (!BC.ctx || o[2] === BC.ctx) && (!BC.kind || o[3].some(l => outKind(l) === BC.kind)));
+    ob.replaceChildren(filterTable(['Function', 'Line', 'Context', 'Unescaped value', 'Code'], rows, ([i, l, ctx, labs, txt]) => h('tr', null, h('td', null, fnLink(i)), h('td', null, l),
+      h('td', null, h('span', {class:'pill ' + (/URL|JS|unquoted/.test(ctx) ? 'p-bad' : ctx === 'attribute' || ctx === 'inside tag' ? 'p-warn' : 'p-tag'), style:'margin-left:0'}, ctx)),
+      h('td', null, labs.map(x => h('div', null, h('code', null, outLabel(x)), h('span', {class:'meta'}, ' ' + outKind(x))))), h('td', null, h('code', null, txt))), 'Filter…', 600)); };
+  const s1 = h('select', {onchange: e => { BC.ctx = e.target.value; drawOut(); }}, h('option', {value:''}, 'All contexts'), ctxs.map(c => h('option', {value:c}, c)));
+  const s2 = h('select', {onchange: e => { BC.kind = e.target.value; drawOut(); }}, h('option', {value:''}, 'All value kinds'), kinds.map(c => h('option', {value:c}, c)));
+  s1.value = BC.ctx; s2.value = BC.kind;
+  sec('b-out', 'Output without escaping',
+    h('p', {class:'hint'}, T('output_hint', 'Output of a value with no escaping function or integer cast seen on it. The context comes from the HTML or string literal before the value: URL and JS contexts need URL / JavaScript encoding, not only HTML escaping. "Function result" means the escaping, if any, happens inside that function.')),
+    flowBtn('Output (echo/print)', 'Request/stored data reaching output'), h('div', {class:'toolbar'}, s1, s2), ob);
+  drawOut();
+  // crypto
+  const weak = []; F.forEach((_, i) => D.K[i].forEach(k => { if (k[0] === 'Weak randomness') weak.push([i, ...k]); }));
+  const fnsNamed = names => { const want = new Set(names.map(n => n.toLowerCase())); const out = []; F.forEach((f, j) => { if (!isTop(j) && want.has(fnName(j).replace(/\(\)$/, '').toLowerCase())) out.push(fnLink(j)); }); return out; };
+  const hooksNamed = names => names.map(n => { const hi = HOOKIDX().get(n); return hi !== undefined ? hookLink(hi) : null; }).filter(Boolean);
+  sec('b-crypto', 'Tokens, nonces and randomness',
+    h('p', {class:'hint'}, 'Loose == / != comparisons near token-like names (a constant-time comparison such as hash_equals() is the safe one), weak random number functions, and the functions' + (D.keyHooks.length ? ' and hooks' : '') + ' that create and check tokens, nonces, cookies, reset keys and passwords.'),
+    H5('Loose comparisons on token-like values (' + D.loose.length + ')'),
+    filterTable(['Function', 'Line', 'Code'], D.loose, ([i, l, t]) => h('tr', null, h('td', null, fnLink(i)), h('td', null, l), h('td', null, h('code', null, t)))),
+    H5('Weak randomness (' + weak.length + ')'),
+    filterTable(['Function', 'Line', 'Call'], weak, ([i, c, w, l, t]) => h('tr', null, h('td', null, fnLink(i)), h('td', null, l), h('td', null, h('code', null, t)))),
+    H5('Key functions'), h('div', {class:'toolbar'}, ...fnsNamed(D.keyFns)),
+    D.keyHooks.length ? H5('Hooks that change lifetimes or secrets') : null, D.keyHooks.length ? h('div', {class:'toolbar'}, ...hooksNamed(D.keyHooks)) : null);
+  // redirects
+  const redir = []; F.forEach((_, i) => D.K[i].forEach(k => { if (k[0] === 'Redirect') redir.push([i, ...k]); }));
+  sec('b-redir', 'Redirects and URLs',
+    h('p', {class:'hint'}, T('redirect_hint', 'Redirects (including header("Location: …") and redirect responses). Check where the target comes from and whether it is limited to allowed hosts or local paths.')),
+    h('div', {class:'toolbar'}, flowBtn('Redirect', 'Request/stored data reaching redirects'), flowBtn('URL builder', 'Request data reaching URL builders')),
+    filterTable(['Function', 'Line', 'Call'], redir, ([i, c, w, l, t]) => h('tr', null, h('td', null, fnLink(i)), h('td', null, l), h('td', null, h('code', {class: /safe|local/i.test(w) ? 'meta' : ''}, t)))),
+    D.redirectHooks.length ? H5('Hooks') : null, D.redirectHooks.length ? h('div', {class:'toolbar'}, ...hooksNamed(D.redirectHooks)) : null);
+};
+
+/* ---------------- route / entry details ---------------- */
+function routeKey(ri){ const e = EN.find(x => x[11] === ri); const r = D.routes[ri] || {}; return (r.path || (e ? e[1] : '')) + '|' + (e ? e[2] : '') + '|' + (r.controller || ''); }
+function openRoute(ri){
+  const r = D.routes[ri]; if (!r) return;
+  setLink('route=' + encodeURIComponent(routeKey(ri)));
+  const eps = EN.filter(e => e[11] === ri || (r.path && e[11] >= 0 && D.routes[e[11]] && D.routes[e[11]].path === r.path && D.routes[e[11]].controller === r.controller));
+  const schemaTable = fid => { const rows = D.schema[fid] || []; if (!rows.length) return h('div', {class:'empty'}, 'No literal schema found in ' + fnName(fid) + '.');
+    return filterTable(['Field', 'Type', 'Format', 'Enum', 'Context', 'Readonly', 'Required', 'sanitize_callback', 'validate_callback', 'Line'], rows, x => h('tr', null, h('td', null, h('code', null, x[0]),
+      !x[1] && !x[3] ? h('span', {class:'pill p-warn'}, 'no type') : null, /^array\(\s*'edit'\s*\)|^\[\s*'edit'\s*\]/.test(x[4]) ? h('span', {class:'pill p-tag'}, 'edit only') : null),
+      ...x.slice(1, 9).map(v => h('td', null, v ? h('code', null, v) : '')), h('td', null, x[9]))); };
+  const argsBox = (args, sfid) => { args = args || ['x', ''];
+    return args[0] === 'a' ? filterTable(['Name', 'Type', 'Format', 'Enum', 'Required', 'sanitize_callback', 'validate_callback', 'Other'], args[1], x => h('tr', null, h('td', null, h('code', null, x[0]), !x[1] && !x[3] && !x[6] ? h('span', {class:'pill p-warn'}, 'no type/validation') : null), ...x.slice(1).map(v => h('td', null, v ? h('code', null, v) : ''))))
+      : h('div', null, args[1] ? h('code', null, args[1]) : h('span', {class:'meta'}, 'none declared'), sfid >= 0 ? [' → ', fnLink(sfid), schemaTable(sfid)] : null); };
+  const kv = [];
+  const addkv = (k, v) => { if (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)) kv.push(h('div', null, k), h('div', null, v)); };
+  addkv('Path / name', r.path ? h('code', null, r.path) : null); addkv('Methods', r.methods); addkv('Controller', r.controller); addkv('Requirements', r.reqs ? h('code', null, r.reqs) : null);
+  addkv('Name', r.name); addkv('Middleware', r.middleware); addkv('Defined in', r.file ? h('code', null, r.file + (r.line ? ':' + r.line : '')) : null);
+  if (r.batch !== undefined) addkv('Batch', r.batch ? h('span', {class:'pill p-warn', style:'margin-left:0'}, 'allow_batch v1: callable through POST /batch/v1') : 'not allowed');
+  if (r.schema !== undefined && r.schema >= 0) addkv('Item schema', fnLink(r.schema));
+  if (r.attrs) addkv('Attributes', r.attrs.map(a => h('div', null, h('code', null, a))));
+  if (r.extra) Object.entries(r.extra).forEach(([k, v]) => addkv(k, typeof v === 'string' ? h('code', null, v) : JSON.stringify(v)));
+  const bl = r.block;
+  show(r.path || (eps[0] && eps[0][1]) || 'Entry point', [
+    h('div', {class:'kv'}, ...kv),
+    ...eps.map(e => h('div', {class:'box', style:'margin:8px 0'},
+      h('div', null, h('b', null, e[2] || e[0]), ' ', h('span', {class:'meta'}, 'handler '), fnLink(e[3], e[3] >= 0 ? null : e[4]), e[8] >= 0 ? h('span', {class:'meta'}, ' · registered at ') : null, e[8] >= 0 ? locOf(e[8], e[9]) : null),
+      ...gateRow({k: e[0], t: (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], lvl: e[5], perm: e[6], permText: e[7], note: e[10]}),
+      D.routes[e[11]] && (D.routes[e[11]].args || D.routes[e[11]].argsSchema >= 0) ? [H5('Arguments'), argsBox(D.routes[e[11]].args, D.routes[e[11]].argsSchema)] : null)),
+    r.schema !== undefined && r.schema >= 0 ? H5('Item schema fields (' + (D.schema[r.schema] || []).length + ')') : null, r.schema !== undefined && r.schema >= 0 ? schemaTable(r.schema) : null,
+    bl ? H5('Block metadata') : null, bl ? h('div', {class:'kv'}, h('div', null, 'block.json'), h('div', null, h('code', null, bl[0])), h('div', null, 'Attributes'), h('div', null, bl[1].map(a => h('code', {style:'margin:1px;display:inline-block'}, a[0] + (a[1] ? ':' + a[1] : '') + (a[2] ? ' (' + a[2] + ')' : '')))), h('div', null, 'Interactive'), h('div', null, bl[2] ? 'yes' : 'no')) : null,
+    r.note ? h('p', {class:'meta'}, r.note) : null], () => openRoute(ri));
+}
+
+/* ---------------- unauthenticated surface ---------------- */
+const RISK = {'Code execution': 10, 'Command execution': 10, 'Deserialisation': 9, 'Dynamic include': 9, 'Template from string': 9, 'File write / delete / move': 8, 'Archive extraction': 8, 'Privilege / account change': 8, 'Raw SQL call': 7, 'Outbound HTTP (unvalidated)': 7, 'LDAP query': 7, 'XPath query': 6, 'Variable extraction': 6, 'File read': 6, 'XML parsing': 6, 'Option / setting write': 6, 'Environment / config change': 6, 'Markup marked safe': 5, 'Direct output of request data': 5, 'Redirect': 4, 'Dynamic call': 4, 'Outbound HTTP (validated)': 3, 'Header / cookie output': 3, 'Mail': 3, 'Session handling': 2, 'Weak randomness': 2};
+function noLoginSurface(box){
+  const boot = new Set(((D.extra || {}).bootstrap || []).map(p => FILES.findIndex(f => f[0] === p)).filter(fi => fi >= 0).map(fi => F.findIndex(f => f[1] === fi && f[0] === '(top-level)')));
+  const o = {hooks: false, probable: true, overrides: false, refs: false, includes: true, dispatch: false, ambiguous: false, block: boot};
+  const rows = [];
+  GATES().forEach((gs, id) => gs.forEach(g => {
+    const open = g.lvl === 'public' || g.lvl === 'public?' || g.lvl === 'file' || ((g.lvl === 'perm') && g.perm >= 0 && !D.G[g.perm].length);
+    if (!open) return;
+    const par = search(id, 'f', o, 30); const cats = new Map(); let fl = 0; const fb = FLOWSBY();
+    par.forEach((_, n) => { const d = par.dist.get(n); D.K[n].forEach(k => { const c = cats.get(k[0]) || [0, 99]; cats.set(k[0], [c[0] + 1, Math.min(c[1], d)]); }); (fb.get(n) || []).forEach(fi => { const r = D.flows[fi]; if (!isStored(r[0]) && !SANS[r[3]].length && !(r[8] & 1)) fl++; }); });
+    const score = [...cats.entries()].reduce((a, [c, [n, d]]) => Math.max(a, (RISK[c] || 1) * 3 - d), 0);
+    rows.push([id, g, cats, fl, par.size, score]); }));
+  rows.sort((a, b) => b[5] - a[5] || b[3] - a[3]);
+  box.replaceChildren(h('p', {class:'meta'}, rows.length + ' entry points that need no login (as registered), have no access rule found, are files a web server runs directly, or whose permission gate has no check inside it. Reach follows calls and includes (not hooks, overrides or dispatchers) up to weight 30' + (boot.size ? ', and leaves out the shared bootstrap every request runs' : '') + '.'),
+    filterTable(['Entry point', 'Gate', 'Security-relevant calls reachable', 'Unsanitised request flows in reach', 'Functions reached', ''], rows, ([id, g, cats, fl, n]) => h('tr', null,
+      h('td', null, fnLink(id), h('div', {class:'meta'}, g.k + ' ' + g.t)), h('td', null, h('span', {class:'pill ' + lvlOf(g.lvl)[0], style:'margin-left:0'}, g.lvl === 'perm' ? 'gate has no check inside' : lvlOf(g.lvl)[1])),
+      h('td', null, [...cats.entries()].sort((a, b) => ((RISK[b[0]] || 1) * 3 - b[1][1]) - ((RISK[a[0]] || 1) * 3 - a[1][1])).slice(0, 6).map(([c, [k, d]]) => h('span', {class:'cat', style:'margin:1px;display:inline-block', title: k + ' call sites; nearest at path weight ' + d}, c + ' ×' + k + ' @' + d))),
+      h('td', null, String(fl)), h('td', null, n),
+      h('td', null, h('button', {class:'lk', onclick: () => { CONN.from = id; CONN.to = null; go('conn'); }}, 'use as path start'))), 'Filter…'));
+}
+
+/* ---------------- client side ---------------- */
+function clientSide(){
+  const out = [];
+  out.push(h('h2', null, 'postMessage listeners (' + D.jsm.length + ')'),
+    h('p', {class:'hint'}, 'Message listeners in non-minified JavaScript. "Origin check" means event.origin is used within 25 lines of the listener; when the handler is a named function defined elsewhere, check it there.'),
+    filterTable(['File', 'Origin check', 'Code'], D.jsm, ([fi, l, oc, t]) => h('tr', null, h('td', null, fileLink(fi, l)), h('td', null, oc ? h('span', {class:'pill p-ok'}, 'seen') : h('span', {class:'pill p-warn'}, 'not seen nearby')), h('td', null, h('code', null, t)))));
+  const star = D.jsk.filter(k => k[0] === 'postMessage send' && /,\s*['"]\*['"]/.test(k[3]));
+  out.push(h('h2', null, 'postMessage sent to any origin "*" (' + star.length + ')'),
+    filterTable(['File', 'Code'], star, k => h('tr', null, h('td', null, fileLink(k[1], k[2])), h('td', null, h('code', null, k[3])))));
+  const ia = (D.client || {}).interactivity;
+  if (ia){
+    const ns = new Map(); const add = (n, k, v) => { if (!ns.has(n)) ns.set(n, {state: [], js: [], blocks: []}); ns.get(n)[k].push(v); };
+    ia.ist.forEach(([fn, n, fid, l]) => add(n, 'state', [fn, fid, l])); ia.jsst.forEach(([n, fi, l]) => add(n, 'js', [fi, l])); ia.blocks.forEach(b => add(b[0], 'blocks', b));
+    out.push(h('h2', null, 'Interactivity API namespaces (' + ns.size + ')'),
+      h('p', {class:'hint'}, 'Server-side state and config set from PHP (wp_interactivity_state / _config / _data_wp_context) and the JavaScript stores that read them. Values in server state end up in the page and are bound into the DOM by directives.'),
+      filterTable(['Namespace', 'Server state / config (PHP)', 'JavaScript store', 'Interactive block'], [...ns.entries()].sort(), ([n, v]) => h('tr', null, h('td', null, h('code', null, n)),
+        h('td', null, v.state.map(([fn, fid, l]) => h('div', null, fnLink(fid), h('span', {class:'meta'}, ':' + l + ' ' + fn)))), h('td', null, v.js.map(([fi, l]) => h('div', null, fileLink(fi, l)))), h('td', null, v.blocks.length ? 'yes' : ''))));
+    const dirs = new Map(); ia.phpdir.forEach(([fi, l, d]) => { if (!dirs.has(d)) dirs.set(d, []); dirs.get(d).push([fi, l]); });
+    const risky = d => /^bind--(href|src|srcdoc|action|formaction|style|srcset|data|xlink:href)$|^on|^style--/.test(d);
+    out.push(h('h2', null, 'Directives written by PHP (' + dirs.size + ' kinds)'),
+      h('p', {class:'hint'}, 'data-wp-* attributes in PHP files (block render code, templates). Bindings to URL attributes, styles or event handlers are marked: check that the bound state cannot carry untrusted values.'),
+      filterTable(['Directive', 'Uses', 'Where'], [...dirs.entries()].sort((a, b) => (risky(b[0]) ? 1 : 0) - (risky(a[0]) ? 1 : 0) || a[0].localeCompare(b[0])), ([d, w]) => h('tr', null,
+        h('td', null, h('code', null, 'data-wp-' + d), risky(d) ? h('span', {class:'pill p-warn'}, 'check value') : null), h('td', null, w.length), h('td', null, w.slice(0, 4).map(([fi, l]) => h('div', null, fileLink(fi, l)))))));
+  }
+  return out;
+}
+
+/* ---------------- deep links and export ---------------- */
+let LINK = '', TAB = 'flows';
+function setLink(s){ LINK = s; try { history.replaceState(null, '', '#' + s); } catch (e) {} }
+let _dupKey;
+function fnKey(id){ const base = i => (isTop(i) ? '(top)' : fnName(i).replace(/\(\)$/, '')) + '@' + FILES[F[i][1]][0];
+  if (!_dupKey){ _dupKey = new Map(); F.forEach((_, i) => { const b = base(i); _dupKey.set(b, (_dupKey.get(b) || 0) + 1); }); }
+  const b = base(id); return _dupKey.get(b) > 1 ? b + ':' + F[id][2] : b; }
+let _keyIdx;
+function byKey(k){ if (!_keyIdx) _keyIdx = new Map(F.map((_, i) => [fnKey(i), i])); return _keyIdx.get(k); }
+function openLink(hash){
+  const kv = hash.split('&').map(x => x.split('=')); const p = new Map(kv.map(([k, v]) => [k, decodeURIComponent(v || '')]));
+  if (p.has('fn')){ const id = byKey(p.get('fn')); if (id !== undefined) openFn(id); return true; }
+  if (p.has('hook')){ const hi = HOOKIDX().get(p.get('hook')); if (hi !== undefined) openHook(hi); return true; }
+  if (p.has('file')){ const fi = FILES.findIndex(f => f[0] === p.get('file')); if (fi >= 0) openFile(fi); return true; }
+  if (p.has('route')){ const ri = D.routes.findIndex((_, i) => routeKey(i) === p.get('route')); if (ri >= 0) openRoute(ri); return true; }
+  if (p.has('flow')){ const i = +p.get('flow'); if (D.flows[i]) openFlow(i); return true; }
+  if (p.has('path')){ const [a, b] = p.get('path').split('~'); CONN.from = byKey(a) ?? null; CONN.to = byKey(b) ?? null; go('conn'); return true; }
+  return false; }
+const csvq = v => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
+const csv = rows => rows.map(r => r.map(csvq).join(',')).join('\n') + '\n';
+function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: type || 'text/plain'})); a.download = name; document.body.append(a); a.click(); a.remove(); }
+function graphEdges(){ const E = [];
+  F.forEach((_, u) => { [['C', 'call'], ['Q', 'probable'], ['O', 'override'], ['R', 'callback'], ['I', 'include'], ['X', 'dispatch']].forEach(([k, kind]) => pairs(D[k][u]).forEach(([v, l]) => E.push([u, v, kind, l])));
+    pairs(D.IG[u]).forEach(([v, l]) => E.push([u, v, 'include (guessed)', l]));
+    (FIRESOF().get(u) || []).forEach(([hi, l]) => hookListeners(hi).forEach(x => { if (x[2] >= 0) E.push([u, x[2], 'hook:' + HK[hi][0], l]); })); });
+  return E; }
+function nodeRow(i){ const f = F[i]; return [i, fnName(i), isTop(i) ? 'top-level' : f[4] >= 0 ? 'method' : 'function', f[4] >= 0 ? CL[f[4]][1] : '', FILES[f[1]][0], f[2], f[3], FILES[f[1]][1], (ROLES().get(i) || []).join(' | '), f[6]]; }
+const NODE_COLS = ['id', 'name', 'kind', 'class', 'file', 'line', 'end', 'subsystem', 'entry_roles', 'since'];
+const EXPORTS = [
+  ['nodes.csv', 'Functions, methods and file top-level code (one row each)', () => csv([NODE_COLS, ...F.map((_, i) => nodeRow(i))]), 'text/csv'],
+  ['edges.csv', 'Every edge: call, probable, override, callback, include, dispatch, hook', () => csv([['source', 'target', 'kind', 'line'], ...graphEdges()]), 'text/csv'],
+  ['flows.csv', 'Source → sink data flows', () => csv([['source', 'read_in', 'sink_category', 'sink_call', 'sink_function', 'sink_file', 'sink_line', 'sanitisers', 'hops', 'override_guess', 'via_hook'],
+    ...D.flows.map(r => { const s = SINK[r[2]]; return [srcLabel(r[0]), fnName(r[1]), s[2], s[3], fnName(s[0]), FILES[F[s[0]][1]][0], s[1], SANS[r[3]].join(' '), r[7], r[8] & 1 ? 1 : 0, r[8] & 2 ? 1 : 0]; })]), 'text/csv'],
+  ['graph.json', 'Nodes and edges as JSON', () => JSON.stringify({version: D.version, nodes: F.map((_, i) => Object.fromEntries(NODE_COLS.map((c, j) => [c, nodeRow(i)[j]]))), edges: graphEdges().map(([s, t, k, l]) => ({source: s, target: t, kind: k, line: l}))}), 'application/json'],
+  ['graph.graphml', 'GraphML for Gephi, yEd or Neo4j (apoc.import.graphml)', () => { const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const keys = NODE_COLS.slice(1).map(c => '<key id="' + c + '" for="node" attr.name="' + c + '" attr.type="string"/>').join('') + '<key id="kind_e" for="edge" attr.name="kind" attr.type="string"/><key id="line_e" for="edge" attr.name="line" attr.type="int"/>';
+    return '<?xml version="1.0" encoding="UTF-8"?><graphml xmlns="http://graphml.graphdrawing.org/xmlns">' + keys + '<graph edgedefault="directed">'
+      + F.map((_, i) => { const r = nodeRow(i); return '<node id="n' + i + '">' + NODE_COLS.slice(1).map((c, j) => '<data key="' + c + '">' + esc(r[j + 1]) + '</data>').join('') + '</node>'; }).join('')
+      + graphEdges().map(([s, t, k, l]) => '<edge source="n' + s + '" target="n' + t + '"><data key="kind_e">' + esc(k) + '</data><data key="line_e">' + l + '</data></edge>').join('') + '</graph></graphml>'; }, 'application/xml'],
+];
+
+const TABS = [['flows', 'Flowcharts'], ['entry', 'Entry points'], ['conn', 'Connections'], ['inputs', 'Inputs, checks & sinks'], ['dflow', 'Data flows'], ['bugs', 'Bug classes'], ['hooks', D.hooksLabel || 'Hooks'], ['subs', 'Subsystems'], ['js', 'JavaScript'], ['search', 'Search'], ['acc', 'Accuracy & limits']]
+  .filter(([k]) => (k !== 'flows' || D.lanes.length) && (k !== 'hooks' || HK.length) && (k !== 'js' || D.jsk.length || D.jsr.length || D.jsm.length));
+const nav = document.getElementById('tabs');
+TABS.forEach(([k, label]) => nav.append(h('button', {id:'t-' + k, onclick: () => go(k)}, label)));
+function go(k){ TAB = k; TABS.forEach(([x]) => document.getElementById('t-' + x).classList.toggle('on', x === k)); main.replaceChildren(); R[k](); setLink(k); }
+function filterTable(cols, rows, render, placeholder, max){
+  max = max || 1000;
+  const wrap = h('div'); const tb = h('tbody'); const count = h('span', {class:'meta'});
+  const keyed = rows.map(r => [r, JSON.stringify(r).toLowerCase()]);
+  const draw = q => { const r = keyed.filter(x => !q || x[1].includes(q)).map(x => x[0]); tb.replaceChildren(...r.slice(0, max).map(render)); count.textContent = r.length + ' of ' + rows.length + (r.length > max ? ' (first ' + max + ' shown)' : ''); };
+  wrap.append(h('div', {class:'toolbar'}, h('input', {type:'search', placeholder: placeholder || 'Filter…', oninput: e => draw(e.target.value.toLowerCase())}), count),
+    h('table', null, h('thead', null, h('tr', null, cols.map(c => h('th', null, c)))), tb));
+  draw(''); return wrap;
+}
+
+R.flows = () => {
+  main.append(h('p', {class:'hint'}, T('lanes_hint', 'How requests travel through the code, from entry point to output. Each step names the file and line.') + ' Click a step to open that function with its checks, inputs, calls, callers and hooks.'));
+  D.lanes.forEach(([title, desc, steps]) => {
+    const row = h('div', {class:'steps'});
+    steps.forEach(([label, anchor, fi, fid, line], i) => {
+      if (i) row.append(h('span', {class:'arrow'}, '→'));
+      row.append(h('button', {class:'step', onclick: () => fid >= 0 ? openFn(fid) : (fi >= 0 && openFile(fi))},
+        h('div', {class:'l'}, label), h('div', {class:'w'}, fi >= 0 ? FILES[fi][0] + ':' + line : anchor)));
+    });
+    main.append(h('section', {class:'lane'}, h('h3', null, title), h('div', {class:'d'}, desc), row));
+  });
+};
+
+R.entry = () => {
+  main.append(h('p', {class:'hint'}, 'Every way into the code found statically, with the function that handles it and the gate in front of it. "No login" means the registration itself lets anonymous visitors in; "permission check" means a callback, attribute or requirement decides; "guessed" means routing was not read, so the method only looks like an action.'));
+  const nl = h('div');
+  main.append(h('h2', null, 'Unauthenticated surface'), h('p', {class:'hint'}, 'Entry points an anonymous visitor may reach, ranked by the riskiest security-relevant call they reach, discounted by how far away it is (the @number is the path weight of the nearest one). Computing it runs a path search from each one (a few seconds on large code).'),
+    h('div', {class:'toolbar'}, h('button', {class:'btn', onclick: () => noLoginSurface(nl)}, 'Compute unauthenticated surface')), nl);
+  const kinds = new Map(); EN.forEach((e, i) => { if (!kinds.has(e[0])) kinds.set(e[0], []); kinds.get(e[0]).push(i); });
+  const order = [...kinds.keys()].sort((a, b) => (a === 'Controller action (guessed)') - (b === 'Controller action (guessed)') || (a === 'Entry file') - (b === 'Entry file') || kinds.get(b).length - kinds.get(a).length);
+  const toc = h('div', {class:'toolbar'}); main.append(toc);
+  order.forEach((k, j) => { const ids = kinds.get(k), id = 'ek' + j;
+    toc.append(h('button', {class:'btn', onclick: () => { const el = document.getElementById(id); if (el && el.scrollIntoView) el.scrollIntoView(); }}, k + ' (' + ids.length + ')'));
+    const lv = new Map(); ids.forEach(i => { const g = (GATES().get(EN[i][3]) || []).find(x => x.ei === i); lv.set(i, g ? g.lvl : EN[i][5]); });
+    main.append(h('h2', {id}, k + ' (' + ids.length + ')'));
+    main.append(filterTable(['Access', 'Name / path', 'Method', 'Handler', 'Gate', 'Registered at'], ids, i => { const e = EN[i];
+      return h('tr', null, h('td', null, h('span', {class:'pill ' + lvlOf(lv.get(i))[0], style:'margin-left:0', title: e[10]}, lvlOf(lv.get(i))[1])),
+        h('td', null, e[11] >= 0 ? h('button', {class:'lk', onclick: () => openRoute(e[11])}, e[1]) : h('code', null, e[1]), e[11] >= 0 && D.routes[e[11]].batch ? h('span', {class:'pill p-warn', title:'allow_batch v1'}, 'batch') : null, e[11] >= 0 && D.routes[e[11]].controller ? h('div', {class:'meta'}, D.routes[e[11]].controller) : null),
+        h('td', null, e[2] ? h('code', null, e[2]) : ''), h('td', null, fnLink(e[3], e[3] >= 0 ? null : (e[4] || 'unresolved'))),
+        h('td', null, e[6] >= 0 ? fnLink(e[6]) : e[7] ? h('code', null, e[7]) : ''), h('td', null, e[8] >= 0 ? locOf(e[8], e[9]) : '')); }, 'Filter by name, path, method, handler…', 1500)); });
+};
+
+const CONN = {from: null, to: null, o: {hooks: true, probable: true, overrides: true, refs: true, includes: true, dispatch: true, ambiguous: false}, depth: 40};
+let FNINDEX = null;
+function fnIndex(){ if (!FNINDEX) FNINDEX = F.map((f, i) => [fnName(i).toLowerCase(), i]); return FNINDEX; }
+function picker(label, key){
+  const out = h('div', {class:'picked'}), sugg = h('div');
+  const set = () => out.replaceChildren(CONN[key] !== null ? h('span', null, fnLink(CONN[key]), ' ', h('span', {class:'meta'}, fnLoc(CONN[key]))) : h('span', {class:'empty'}, 'none selected'));
+  const inp = h('input', {type:'search', placeholder:'Type a function, method or file name…', oninput: e => { const q = e.target.value.trim().toLowerCase();
+    if (q.length < 2){ sugg.replaceChildren(); return; }
+    const r = fnIndex().filter(x => x[0].includes(q)).sort((a, b) => (a[0].startsWith(q) ? 0 : 1) - (b[0].startsWith(q) ? 0 : 1) || a[0].length - b[0].length).slice(0, 25);
+    sugg.replaceChildren(h('div', {class:'sugg'}, r.map(([n, i]) => h('button', {onclick: () => { CONN[key] = i; sugg.replaceChildren(); e.target.value = ''; set(); }}, fnName(i))))); }});
+  set(); return h('div', {class:'box'}, h('b', null, label), out, inp, sugg);
+}
+R.conn = () => {
+  main.append(h('p', {class:'hint'}, 'Find how code connects. The graph links a function to what it calls (including overrides in subclasses), to functions it passes as callbacks, and — through hooks and events — to every callback registered on a hook it fires. Including a file (include/require/import with a path resolved from the code) links to that file\'s top-level code, so entry files continue into what they load; includes whose path is built from variables are matched to a file when the literal part names one ("path guessed"). Paths are ranked by weight so direct calls win over guesses and broad hooks: direct call or include 1, guessed include, probable call, callback or dispatcher 2, subclass override or hook 4, ambiguous method call 6. Dispatchers are the places that call registered handlers dynamically (for example a router calling the matched controller): ' + (Object.values(D.xNote).length ? [...new Set(Object.values(D.xNote))].slice(0, 6).join('; ') : 'none were identified for this code') + '. Under each path, the gate box shows how the start can be reached and the permission/forgery checks found inside functions on the path.'));
+  const opts = h('div', {class:'toolbar'});
+  [['hooks', 'Follow hooks'], ['includes', 'Follow include/require'], ['dispatch', 'Follow dispatchers (routers and handler tables)'], ['probable', 'Follow probable method calls'], ['overrides', 'Follow subclass overrides'], ['refs', 'Follow callbacks passed by name'], ['ambiguous', 'Follow ambiguous method calls (adds false paths)']].forEach(([k, l]) => {
+    const cb = h('input', {type:'checkbox', onchange: e => { CONN.o[k] = e.target.checked; }}); cb.checked = CONN.o[k]; opts.append(h('label', null, cb, l)); });
+  const dep = h('input', {type:'number', min:'1', max:'200', value: String(CONN.depth), onchange: e => { CONN.depth = Math.max(1, Math.min(200, +e.target.value || 40)); }, style:'width:70px'});
+  opts.append(h('label', {title:'Each hop adds weight: direct call or include 1, probable call, callback or dispatcher 2, subclass override or hook 4, ambiguous method call 6. Best path = lowest total weight.'}, 'Max path weight', dep));
+  const res = h('div');
+  main.append(opts, h('div', {class:'cols'}, picker('From (start)', 'from'), picker('To (end)', 'to')),
+    h('div', {class:'toolbar'},
+      h('button', {class:'btn', onclick: () => { if (CONN.from === null || CONN.to === null){ res.replaceChildren(h('div', {class:'empty'}, 'Pick both a start and an end.')); return; }
+        const par = search(CONN.from, 'f', CONN.o, CONN.depth, CONN.to);
+        res.replaceChildren(h('h2', null, 'Best path' + (par.has(CONN.to) ? ' (weight ' + par.dist.get(CONN.to) + ')' : '')), par.has(CONN.to) ? renderPath(pathTo(par, CONN.to).reverse().map((x, i, arr) => [x[0], i < arr.length - 1 ? arr[i + 1][1] : null])) : h('div', {class:'empty'}, 'No path within weight ' + CONN.depth + ' with these options.')); }}, 'Find path start → end'),
+      h('button', {class:'btn', onclick: () => { if (CONN.to === null){ res.replaceChildren(h('div', {class:'empty'}, 'Pick an end function.')); return; }
+        const par = search(CONN.to, 'r', CONN.o, CONN.depth); const roles = ROLES(); const hits = []; par.forEach((_, n) => { if (roles.has(n)) hits.push(n); });
+        const paths = hits.map(n => pathTo(par, n)).sort((a, b) => par.dist.get(a[0][0]) - par.dist.get(b[0][0]));
+        const lv = n => new Set((GATES().get(n) || []).map(x => x.lvl)); const list = h('div');
+        const sel = h('select', {onchange: () => draw()}, [['', 'All entry points'], ...Object.keys(LVL).filter(k => EN.some(e => e[5] === k) || (k === 'login' && EN.some(e => e[0] === 'Entry file'))).map(k => [k, lvlOf(k)[1]])].map(([v, t]) => h('option', {value: v}, t)));
+        const draw = () => { const ps = sel.value ? paths.filter(p => lv(p[0][0]).has(sel.value)) : paths;
+          list.replaceChildren(h('div', {class:'meta'}, ps.length + ' shown' + (ps.length > 300 ? ', first 300 listed' : '') + '.'), ...ps.slice(0, 300).map(p => h('div', null, h('div', {class:'meta', style:'margin-top:6px'}, (roles.get(p[0][0]) || []).join(' · ') + ' · weight ' + par.dist.get(p[0][0])), renderPath(p)))); };
+        res.replaceChildren(h('h2', null, 'Entry points that reach ' + fnName(CONN.to) + ' (' + paths.length + ')'),
+          h('div', {class:'meta'}, 'Best path for each entry point, lowest weight first. ' + par.size + ' functions can reach the end function within weight ' + CONN.depth + '.'),
+          h('div', {class:'toolbar'}, h('label', null, 'Show ', sel)), list); draw(); }}, 'Entry points that reach end'),
+      h('button', {class:'btn', onclick: () => { if (CONN.from === null){ res.replaceChildren(h('div', {class:'empty'}, 'Pick a start function.')); return; }
+        const par = search(CONN.from, 'f', CONN.o, CONN.depth); const rows = [];
+        par.forEach((_, n) => { if (n !== CONN.from && D.K[n].length) rows.push([n, par.dist.get(n)]); });
+        rows.sort((a, b) => a[1] - b[1]);
+        res.replaceChildren(h('h2', null, 'Security-relevant calls reachable from ' + fnName(CONN.from)),
+          h('div', {class:'meta'}, par.size + ' functions reachable; ' + rows.length + ' of them make security-relevant calls.'),
+          filterTable(['Weight', 'Function', 'Calls', 'Checks inside'], rows, ([n, d]) => h('tr', null, h('td', null, d), h('td', null, fnLink(n)), h('td', null, [...new Set(D.K[n].map(k => k[0]))].map(c => h('span', {class:'cat', style:'margin:1px;display:inline-block'}, c))), h('td', null, D.G[n].length ? h('span', {class:'pill p-ok'}, D.G[n].length) : '')), 'Filter…', 500)); }}, 'Security-relevant calls reachable from start')),
+    res);
+};
+
+R.inputs = () => {
+  main.append(h('p', {class:'hint'}, 'Where request input enters, where permission and nonce checks happen, and where security-relevant operations are performed. Everything is matched from code; a match is a place to look, not a problem in itself.'));
+  const srcRows = [], sinkRows = [], guardRows = [];
+  F.forEach((_, i) => { D.S[i].forEach(s => srcRows.push([i, ...s])); D.K[i].forEach(k => sinkRows.push([i, ...k])); D.G[i].forEach(g => guardRows.push([i, ...g])); });
+  const triage = []; F.forEach((_, i) => { if (D.S[i].length && D.K[i].length && !D.G[i].length) triage.push(i); });
+  main.append(h('h2', null, 'Functions that read request input and make security-relevant calls, with no check inside the function (' + triage.length + ')'));
+  main.append(h('p', {class:'hint'}, 'Starting points for review. Checks often happen in a caller or a REST permission callback — open the function and use "Which entry points reach this?".'));
+  main.append(filterTable(['Function', 'Input read', 'Security-relevant calls', 'Location'], triage, i => h('tr', null, h('td', null, fnLink(i), ...badges(i)),
+    h('td', null, [...new Set(D.S[i].map(s => s[0] + (s[1] ? '[' + s[1] + ']' : '')))].slice(0, 8).map(s => h('code', {style:'margin:1px;display:inline-block'}, s))),
+    h('td', null, [...new Set(D.K[i].map(k => k[0]))].map(c => h('span', {class:'cat', style:'margin:1px;display:inline-block'}, c))), h('td', null, locOf(i))), 'Filter…', 600));
+  main.append(h('h2', null, 'Security-relevant calls (' + sinkRows.length + ')'));
+  const cats = [...new Set(sinkRows.map(s => s[1]))].sort(); const on = new Set(cats); const bar = h('div', {class:'toolbar'}); const tb = h('tbody'), info = h('span', {class:'meta'});
+  const q = h('input', {type:'search', placeholder:'Filter by function, path or code…', oninput: () => draw()});
+  cats.forEach(c => { const b = h('button', {class:'btn on', onclick: () => { on.has(c) ? on.delete(c) : on.add(c); b.classList.toggle('on'); draw(); }}, c + ' (' + sinkRows.filter(s => s[1] === c).length + ')'); bar.append(b); });
+  function draw(){ const qq = (q.value || '').toLowerCase();
+    const r = sinkRows.filter(s => on.has(s[1]) && (!qq || (fnName(s[0]) + ' ' + FILES[F[s[0]][1]][0] + ' ' + s[4]).toLowerCase().includes(qq)));
+    tb.replaceChildren(...r.slice(0, 800).map(s => h('tr', null, h('td', null, h('span', {class:'cat'}, s[1])), h('td', null, fnLink(s[0])), h('td', null, locOf(s[0], s[3])), h('td', null, h('code', null, s[4])))));
+    info.textContent = r.length + ' call sites' + (r.length > 800 ? ' (first 800 shown)' : ''); }
+  main.append(bar, h('div', {class:'toolbar'}, q, info), h('table', null, h('thead', null, h('tr', null, ['Category', 'Function', 'Location', 'Code'].map(c => h('th', null, c)))), tb)); draw();
+  main.append(h('h2', null, 'Request input reads (' + srcRows.length + ')'));
+  main.append(filterTable(['Source', 'Key', 'Function', 'Location'], srcRows, s => h('tr', null, h('td', null, h('span', {class:'cat'}, s[1])), h('td', null, s[2] ? h('code', null, s[2]) : ''), h('td', null, fnLink(s[0])), h('td', null, locOf(s[0], s[3]))), 'Filter by key (e.g. redirect_to), source or function…', 800));
+  main.append(h('h2', null, 'Permission and nonce checks (' + guardRows.length + ')'));
+  main.append(filterTable(['Check', 'Arguments', 'Function', 'Location'], guardRows, g => h('tr', null, h('td', null, h('code', null, g[1])), h('td', null, h('code', null, g[2])), h('td', null, fnLink(g[0])), h('td', null, locOf(g[0], g[3]))), 'Filter by capability (e.g. edit_post) or function…', 800));
+};
+
+R.hooks = () => {
+  main.append(h('p', {class:'hint'}, 'Every hook fired or registered in core, including names built at runtime (shown with {placeholders} and linked to matching literal names). Open a hook to see where it fires and which core callbacks run on it.'));
+  const rows = HK.map((x, i) => i).sort((a, b) => (hookFirers(b).length + hookListeners(b).length) - (hookFirers(a).length + hookListeners(a).length));
+  main.append(filterTable(['Hook', 'Fired at', 'Core callbacks', 'Since', 'Summary'], rows, i => h('tr', null, h('td', null, hookLink(i), HK[i][1] ? h('span', {class:'pill p-tag'}, 'runtime name') : null),
+    h('td', null, HK[i][2].length), h('td', null, HK[i][3].length), h('td', null, HK[i][6] || ''), h('td', {class:'meta'}, HK[i][5] || '')), 'Filter hooks (e.g. authenticate, upload, kses, rest_)…'));
+};
+
+R.subs = () => {
+  main.append(h('p', {class:'hint'}, 'Every PHP and JS file is assigned to one subsystem by its path. The bar shows size relative to the largest subsystem. Click a card to list its files.'));
+  const max = Math.max(...D.subs.map(s => s[2])); const g = h('div', {class:'grid'});
+  [...D.subs].sort((a, b) => b[2] - a[2]).forEach(s => g.append(h('button', {class:'card', onclick: () => openSub(s[0])}, h('h4', null, s[0]),
+    h('div', {class:'bar'}, h('i', {style:'width:' + Math.max(2, 100 * s[2] / max) + '%'})), h('div', {class:'meta'}, fmt(s[1]) + ' files · ' + fmt(s[2]) + ' lines · ' + fmt(s[3]) + ' functions'))));
+  main.append(g);
+};
+function openSub(n){ const fs = FILES.map((f, i) => [f, i]).filter(([f]) => f[1] === n).sort((a, b) => b[0][2] - a[0][2]);
+  show(n, [h('div', {class:'meta'}, fs.length + ' files'), H5('Files (largest first)'), list(fs, ([f, i]) => h('div', {class:'row'}, h('span', {class:'ln'}, fmt(f[2])), fileLink(i)))], () => openSub(n)); }
+
+R.js = () => {
+  main.append(h('p', {class:'hint'}, 'Client-side code (non-minified files only). Sink sites are matched by pattern. Endpoint paths referenced from JavaScript are matched to the server route that handles them where possible.'));
+  const rpaths = new Map(); EN.forEach(e => { const r = D.routes[e[11]]; const p = r && r.path; if (p && p.startsWith('/')){ if (!rpaths.has(p)) rpaths.set(p, []); rpaths.get(p).push(e); } });
+  const routeRx = [...rpaths.entries()].map(([p, es]) => { const src = '^' + p.replace(/[.+^$|\\]/g, m => m === '$' ? '' : '\\' + m).replace(/\(\?P<\w+>/g, '(').replace(/\{[^}]*\}|<[^>]*>|:\w+/g, '[^/]+'); try { return [new RegExp(src + '(?:[/?].*)?$'), p, es]; } catch (e) { return null; } }).filter(Boolean);
+  const match = p => { const s = p.replace(/\$\{[^}]*\}/g, 'X').replace(/[`'"].*$/, ''); const r = routeRx.find(([rx]) => rx.test(s) || rx.test(s.replace(/^\/(?:wp-json|api|index\.php)(?=\/)/, ''))); return r || null; };
+  main.append(h('h2', null, 'Endpoint paths referenced from JavaScript (' + D.jsr.length + ')'));
+  main.append(filterTable(['Path in JS', 'Server route', 'Handlers', 'Location'], D.jsr, ([p, fi, l]) => { const r = match(p); return h('tr', null, h('td', null, h('code', null, p)), h('td', null, r ? h('code', null, r[1]) : h('span', {class:'meta'}, '—')),
+    h('td', null, r ? r[2].slice(0, 6).map(e => h('div', null, h('span', {class:'meta'}, (e[2] || '') + ' '), fnLink(e[3], e[3] >= 0 ? null : e[4]))) : ''), h('td', null, fileLink(fi, l))); }, 'Filter…', 600));
+  main.append(...clientSide());
+  main.append(h('h2', null, 'JavaScript sink sites (' + D.jsk.length + ')'));
+  main.append(filterTable(['Category', 'Code', 'Location'], D.jsk, ([c, fi, l, t]) => h('tr', null, h('td', null, h('span', {class:'cat'}, c)), h('td', null, h('code', null, t)), h('td', null, fileLink(fi, l))), 'Filter…', 800));
+};
+
+let INDEX = null;
+function buildIndex(){ if (INDEX) return INDEX; INDEX = [];
+  FILES.forEach((f, i) => INDEX.push(['File', f[0], () => openFile(i), f[0]]));
+  F.forEach((f, i) => { if (!isTop(i)) INDEX.push(['Function', fnName(i), () => openFn(i), fnLoc(i)]); });
+  CL.forEach((c, i) => INDEX.push([c[0][0].toUpperCase() + c[0].slice(1), c[1], () => openClass(i), FILES[c[2]][0] + ':' + c[3]]));
+  HK.forEach((x, i) => INDEX.push(['Hook', x[0], () => openHook(i), '']));
+  EN.forEach(e => INDEX.push(['Entry point', e[0] + ': ' + (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], () => e[11] >= 0 ? openRoute(e[11]) : e[3] >= 0 && openFn(e[3]), e[3] >= 0 ? fnLoc(e[3]) : (e[4] || '')]));
+  return INDEX; }
+R.search = () => {
+  const types = ['File', 'Function', 'Class', 'Interface', 'Trait', 'Enum', 'Struct', 'Record', 'Module', 'Hook', 'Entry point'].filter(t => buildIndex().some(x => x[0] === t));
+  const on = new Set(types);
+  const q = h('input', {type:'search', placeholder:'Search files, functions, classes, hooks, entry points…', oninput: () => draw()});
+  const bar = h('div', {class:'toolbar'}, q);
+  types.forEach(t => { const cb = h('input', {type:'checkbox', onchange: e => { e.target.checked ? on.add(t) : on.delete(t); draw(); }}); cb.checked = true; bar.append(h('label', null, cb, t)); });
+  const tb = h('tbody'), info = h('p', {class:'meta'});
+  main.append(h('p', {class:'hint'}, 'Substring search across ' + fmt(buildIndex().length) + ' entries. Click a name to open it.'), bar, info,
+    h('table', null, h('thead', null, h('tr', null, ['Type', 'Name', 'Location'].map(c => h('th', null, c)))), tb));
+  function draw(){ const qq = (q.value || '').trim().toLowerCase(); if (qq.length < 2){ tb.replaceChildren(); info.textContent = 'Type at least 2 characters.'; return; }
+    const r = buildIndex().filter(x => on.has(x[0]) && x[1].toLowerCase().includes(qq));
+    r.sort((a, b) => (a[1].toLowerCase().replace(/\(\)$/, '').endsWith(qq) ? -1 : 0) - (b[1].toLowerCase().replace(/\(\)$/, '').endsWith(qq) ? -1 : 0) || a[1].length - b[1].length);
+    tb.replaceChildren(...r.slice(0, 400).map(x => h('tr', null, h('td', null, h('span', {class:'cat'}, x[0])), h('td', null, h('button', {class:'lk', onclick: x[2]}, x[1])), h('td', null, x[3] ? h('span', null, h('span', {class:'mono meta'}, x[3]), copyBtn(x[3])) : ''))));
+    info.textContent = r.length + ' result(s)' + (r.length > 400 ? ' — first 400 shown' : ''); }
+  draw(); setTimeout(() => q.focus(), 0);
+};
+
+R.acc = () => {
+  main.append(h('p', {class:'hint'}, 'How the map was built and how far to trust it. Counts from PHP\'s tokenizer are compared with an independent line-by-line text search of the same files.'));
+  main.append(h('h2', null, 'Checks'));
+  main.append(h('table', null, h('thead', null, h('tr', null, ['Check', 'Map', 'Compared with', 'Note'].map(c => h('th', null, c)))),
+    h('tbody', null, D.checks.map(c => h('tr', null, h('td', null, c[0]), h('td', null, fmt(c[1])), h('td', null, c[2] ? fmt(c[2]) + ' (' + (100 * c[1] / c[2]).toFixed(1) + '%)' : '—'), h('td', {class:'meta'}, c[3]))))));
+  main.append(h('h2', null, 'Text-search-only "function" matches (' + D.fnDiff.length + ')'));
+  main.append(h('p', {class:'hint'}, 'Lines the text search counted as PHP function declarations but the tokenizer did not. Usually JavaScript inside inline HTML or a PHP string — not a PHP function.'));
+  main.append(filterTable(['File', 'Line', 'Text'], D.fnDiff, r => h('tr', null, h('td', null, h('code', null, r[0])), h('td', null, r[1]), h('td', null, h('code', null, r[2])))));
+  main.append(h('h2', null, 'How it was built'));
+  main.append(h('ul', {class:'hint'},
+    h('li', null, 'Source files are parsed, never run: PHP with PHP\'s own tokenizer (PhpToken::tokenize), Python with Python\'s ast module, C#/.NET and classic ASP with lexers that understand strings, comments and blocks, JavaScript by pattern. Strings and comments are not mistaken for code.'),
+    h('li', null, 'Calls are resolved to definitions: plain functions by name (with namespaces and imports); $this/self, static and parent calls through the class, its traits and its parent chain; other receivers by inferred type (parameter hints, docblocks or annotations, local assignments, property types, return types); new X() to its constructor.'),
+    h('li', null, 'Method calls on values of unknown type are linked only when exactly one method in the code has that name ("probable"). Otherwise they are listed as ambiguous and followed only if you ask the Connections tab to.'),
+    h('li', null, 'Hooks and events connect the code that fires them to the callbacks registered on them; hook names built at runtime are pattern-matched to literal names. Callbacks passed by name become edges.'),
+    h('li', null, 'Include/require/import with a path the code spells out links the including function to the included file\'s top-level code. Paths are evaluated from literals, __DIR__, dirname(), constants defined in the code and constants named in the profile; when a variable hides part of the path, the literal part is matched to a real file and the edge is marked as guessed.'),
+    h('li', null, 'Entry points come from the framework\'s own registrations and configuration where a framework module reads them, from files a web server runs directly, from route attributes, and (only when routing was not read) from public methods of controller-like classes, marked as guessed.'),
+    h('li', null, 'Checks are the permission, login and request-forgery calls named in the profile, plus (in generic profiles) calls whose names look like checks (is_admin, check_csrf, authorize, has_permission …). They show where a check happens, not what it tests.'),
+    h('li', null, 'Data flows: each function is analysed once. Values are followed through assignments (a value assigned inside a branch is assumed to reach later code), loops, unpacking, return values, parameters, hooks/events and built-in functions (their result follows their arguments). A sanitiser is recorded when a known sanitising, escaping, casting or validating function wraps the value. Sources are request data and stored data as named in the profile.'),
+    ...(D.notes || []).map(n => h('li', null, n)),
+    D.version ? h('li', null, 'Summaries and @since versions come from docblocks; "changed in ' + D.version + '" comes from @since ' + D.version + ' lines in the docblock of an older function.') : null));
+  main.append(h('h2', null, 'Export'));
+  main.append(h('p', {class:'hint'}, 'Download the graph and the data flows to query them in other tools (Neo4j, Gephi, a spreadsheet). Node ids are the same in every file of this map.'));
+  main.append(h('div', {class:'toolbar'}, EXPORTS.map(([name, desc, make, type]) => h('button', {class:'btn', title: desc, onclick: () => download((D.name + (D.version ? '-' + D.version : '')).replace(/[^\w.-]+/g, '-') + '-' + name, make(), type)}, name))));
+  main.append(h('h2', null, 'Links'));
+  main.append(h('p', {class:'hint'}, 'The address bar follows what you open (#fn=…, #hook=…, #file=…, #route=…, #flow=…, #path=start~end). The "link" button in a panel copies that part. To share it, send the map file plus the copied part; the other person adds it to the end of the map\'s address in their browser. Links name functions by Class::method@file, so they work in any map of the same code.'));
+  main.append(h('h2', null, 'Known limits'));
+  main.append(h('ul', {class:'hint'},
+    h('li', null, 'Calls through variables (call_user_func( $callback ), $fn(), getattr(obj, name)(), reflection) cannot be resolved statically; they are listed under "Dynamic call" in security-relevant calls.'),
+    h('li', null, 'Extensions, configuration and dependency-injection containers add routes, listeners and services at runtime; only what the analysed code and the configuration files a framework module reads declare is shown.'),
+    h('li', null, 'Gates are not proof of access. A permission callback or rule can allow anonymous users depending on the request; a check found inside a function on a path may sit on another branch; a check made by a caller, middleware or firewall outside the path is not shown. Conditional includes are followed as if they always run.'),
+    ...(D.limits || []).map(n => h('li', null, n)),
+    h('li', null, 'Calls inside closures are attributed to the function that contains the closure.'),
+    h('li', null, 'Data flows are an over- and under-approximation. Array keys and object properties are not tracked separately (a value from $_POST[\'a\'] stored in $x[\'b\'] taints all of $x). Callbacks run through call_user_func with a variable target, magic methods and values passed by reference (other than preg_match/parse_str) are not followed. Each function keeps at most 400 flows and each parameter at most 160 reachable sinks (fewest sanitisers first). Flows through a subclass override may involve a class the real object never has; they are marked.'),
+    h('li', null, 'Output context is read from the HTML and string literals right before the value. HTML built in other functions, or in a loop, can give a wrong context.'),
+    h('li', null, 'JavaScript is covered by pattern matching (sink sites and REST paths), not a full call graph. Minified-only files are listed but not scanned.'),
+    h('li', null, 'Line numbers refer to the analysed files' + (D.version ? ' (' + D.version + ')' : '') + '. Other versions will differ.')));
+};
+
+const first = TABS[0][0] === 'flows' ? 'flows' : 'entry';
+TAB = first;
+const start = (location.hash || '#' + first).slice(1);
+if (start.includes('=')){ go(first); openLink(start); } else go(R[start] && TABS.some(t => t[0] === start) ? start : first);
+})();
+</script>
+</body>
+</html>

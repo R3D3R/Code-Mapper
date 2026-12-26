@@ -1,0 +1,1362 @@
+{
+ "name": "WordPress",
+ "language": "php",
+ "extends": "php",
+ "description": "WordPress core, plugins and themes: hooks, REST API, admin-ajax, admin-post, XML-RPC, shortcodes, blocks, cron, roles and capabilities.",
+ "detect": {
+  "files": [
+   "wp-load.php",
+   "wp-includes/version.php"
+  ],
+  "any": [
+   "*/wp-content/plugins",
+   "wp-settings.php"
+  ],
+  "content": [
+   [
+    "*.php",
+    "Plugin Name:|Theme Name:|add_action\\s*\\("
+   ]
+  ]
+ },
+ "_replace": [
+  "sink_methods",
+  "sanitizers",
+  "output_escapers",
+  "kill_funcs",
+  "sql_safe",
+  "guards",
+  "guard_methods",
+  "request_methods",
+  "out_funcs",
+  "store_read",
+  "store_write",
+  "url_funcs",
+  "hook_fire",
+  "hook_add",
+  "global_objects",
+  "subsystems"
+ ],
+ "wordpress_api": true,
+ "guard_regex": "",
+ "superglobals": [
+  "$_GET",
+  "$_POST",
+  "$_REQUEST",
+  "$_COOKIE",
+  "$_SERVER",
+  "$_FILES",
+  "$_ENV"
+ ],
+ "not_callback_arg": [
+  "function_exists",
+  "class_exists",
+  "interface_exists",
+  "trait_exists",
+  "enum_exists",
+  "defined",
+  "did_action",
+  "doing_action",
+  "did_filter",
+  "doing_filter",
+  "_deprecated_function",
+  "_deprecated_constructor",
+  "_deprecated_class",
+  "_deprecated_hook",
+  "_deprecated_argument",
+  "_doing_it_wrong"
+ ],
+ "guards": [
+  "current_user_can",
+  "current_user_can_for_site",
+  "current_user_can_for_blog",
+  "user_can",
+  "user_can_for_site",
+  "author_can",
+  "is_super_admin",
+  "is_user_logged_in",
+  "check_ajax_referer",
+  "check_admin_referer",
+  "wp_verify_nonce",
+  "auth_redirect",
+  "wp_validate_auth_cookie",
+  "is_user_member_of_blog"
+ ],
+ "guard_methods": [],
+ "hook_fire": {
+  "do_action": "action",
+  "do_action_ref_array": "action",
+  "do_action_deprecated": "action",
+  "apply_filters": "filter",
+  "apply_filters_ref_array": "filter",
+  "apply_filters_deprecated": "filter"
+ },
+ "hook_add": {
+  "add_action": "action",
+  "add_filter": "filter"
+ },
+ "sinks": {
+  "unserialize": "Deserialisation",
+  "maybe_unserialize": "Deserialisation",
+  "create_function": "Code execution",
+  "assert": "Code execution",
+  "exec": "Command execution",
+  "shell_exec": "Command execution",
+  "system": "Command execution",
+  "passthru": "Command execution",
+  "proc_open": "Command execution",
+  "popen": "Command execution",
+  "pcntl_exec": "Command execution",
+  "call_user_func": "Dynamic call",
+  "call_user_func_array": "Dynamic call",
+  "forward_static_call": "Dynamic call",
+  "forward_static_call_array": "Dynamic call",
+  "file_get_contents": "File read",
+  "fopen": "File read",
+  "readfile": "File read",
+  "file": "File read",
+  "parse_ini_file": "File read",
+  "highlight_file": "File read",
+  "show_source": "File read",
+  "wp_json_file_decode": "File read",
+  "get_file_data": "File read",
+  "exif_read_data": "File read",
+  "file_put_contents": "File write / delete / move",
+  "fwrite": "File write / delete / move",
+  "fputs": "File write / delete / move",
+  "unlink": "File write / delete / move",
+  "rename": "File write / delete / move",
+  "copy": "File write / delete / move",
+  "move_uploaded_file": "File write / delete / move",
+  "rmdir": "File write / delete / move",
+  "mkdir": "File write / delete / move",
+  "wp_mkdir_p": "File write / delete / move",
+  "chmod": "File write / delete / move",
+  "touch": "File write / delete / move",
+  "symlink": "File write / delete / move",
+  "wp_delete_file": "File write / delete / move",
+  "wp_delete_file_from_directory": "File write / delete / move",
+  "copy_dir": "File write / delete / move",
+  "move_dir": "File write / delete / move",
+  "wp_upload_bits": "File write / delete / move",
+  "wp_handle_upload": "File write / delete / move",
+  "wp_handle_sideload": "File write / delete / move",
+  "media_handle_upload": "File write / delete / move",
+  "media_handle_sideload": "File write / delete / move",
+  "unzip_file": "Archive extraction",
+  "_unzip_file_ziparchive": "Archive extraction",
+  "_unzip_file_pclzip": "Archive extraction",
+  "wp_remote_get": "Outbound HTTP (unvalidated)",
+  "wp_remote_post": "Outbound HTTP (unvalidated)",
+  "wp_remote_request": "Outbound HTTP (unvalidated)",
+  "wp_remote_head": "Outbound HTTP (unvalidated)",
+  "download_url": "Outbound HTTP (unvalidated)",
+  "fsockopen": "Outbound HTTP (unvalidated)",
+  "curl_exec": "Outbound HTTP (unvalidated)",
+  "stream_socket_client": "Outbound HTTP (unvalidated)",
+  "wp_get_http_headers": "Outbound HTTP (unvalidated)",
+  "wp_safe_remote_get": "Outbound HTTP (validated)",
+  "wp_safe_remote_post": "Outbound HTTP (validated)",
+  "wp_safe_remote_request": "Outbound HTTP (validated)",
+  "wp_safe_remote_head": "Outbound HTTP (validated)",
+  "simplexml_load_string": "XML parsing",
+  "simplexml_load_file": "XML parsing",
+  "xml_parse": "XML parsing",
+  "xml_parse_into_struct": "XML parsing",
+  "xml_parser_create": "XML parsing",
+  "header": "Header / cookie output",
+  "setcookie": "Header / cookie output",
+  "setrawcookie": "Header / cookie output",
+  "wp_redirect": "Redirect",
+  "wp_safe_redirect": "Redirect",
+  "wp_mail": "Mail",
+  "mail": "Mail",
+  "wp_set_current_user": "Privilege / account change",
+  "wp_set_auth_cookie": "Privilege / account change",
+  "wp_insert_user": "Privilege / account change",
+  "wp_update_user": "Privilege / account change",
+  "wp_create_user": "Privilege / account change",
+  "wp_set_password": "Privilege / account change",
+  "reset_password": "Privilege / account change",
+  "grant_super_admin": "Privilege / account change",
+  "revoke_super_admin": "Privilege / account change",
+  "add_role": "Privilege / account change",
+  "add_user_to_blog": "Privilege / account change",
+  "add_existing_user_to_blog": "Privilege / account change",
+  "wp_delete_user": "Privilege / account change",
+  "wpmu_delete_user": "Privilege / account change",
+  "update_option": "Option / setting write",
+  "add_option": "Option / setting write",
+  "delete_option": "Option / setting write",
+  "update_site_option": "Option / setting write",
+  "update_network_option": "Option / setting write",
+  "set_site_transient": "Option / setting write",
+  "extract": "Variable extraction",
+  "parse_str": "Variable extraction",
+  "mt_rand": "Weak randomness",
+  "rand": "Weak randomness",
+  "uniqid": "Weak randomness",
+  "lcg_value": "Weak randomness",
+  "str_shuffle": "Weak randomness",
+  "array_rand": "Weak randomness",
+  "shuffle": "Weak randomness",
+  "mt_srand": "Weak randomness",
+  "srand": "Weak randomness",
+  "mt_getrandmax": "Weak randomness"
+ },
+ "sink_methods": {
+  "query": [
+   "Raw SQL call",
+   "wpdb"
+  ],
+  "get_results": [
+   "Raw SQL call",
+   "wpdb"
+  ],
+  "get_var": [
+   "Raw SQL call",
+   "wpdb"
+  ],
+  "get_row": [
+   "Raw SQL call",
+   "wpdb"
+  ],
+  "get_col": [
+   "Raw SQL call",
+   "wpdb"
+  ],
+  "loadxml": [
+   "XML parsing",
+   ""
+  ],
+  "loadhtml": [
+   "XML parsing",
+   ""
+  ],
+  "put_contents": [
+   "File write / delete / move",
+   "filesystem"
+  ],
+  "delete": [
+   "File write / delete / move",
+   "filesystem"
+  ],
+  "move": [
+   "File write / delete / move",
+   "filesystem"
+  ],
+  "copy": [
+   "File write / delete / move",
+   "filesystem"
+  ],
+  "mkdir": [
+   "File write / delete / move",
+   "filesystem"
+  ],
+  "get_contents": [
+   "File read",
+   "filesystem"
+  ],
+  "extractto": [
+   "Archive extraction",
+   ""
+  ],
+  "set_role": [
+   "Privilege / account change",
+   ""
+  ],
+  "add_role": [
+   "Privilege / account change",
+   "user"
+  ],
+  "add_cap": [
+   "Privilege / account change",
+   ""
+  ],
+  "unserialize": [
+   "Deserialisation",
+   ""
+  ],
+  "prepare": null
+ },
+ "sql_format_methods": {
+  "prepare": "wpdb"
+ },
+ "sanitizers": [
+  "absint",
+  "intval",
+  "floatval",
+  "sanitize_text_field",
+  "sanitize_textarea_field",
+  "sanitize_key",
+  "sanitize_title",
+  "sanitize_title_with_dashes",
+  "sanitize_title_for_query",
+  "sanitize_file_name",
+  "sanitize_email",
+  "sanitize_user",
+  "sanitize_html_class",
+  "sanitize_hex_color",
+  "sanitize_hex_color_no_hash",
+  "sanitize_mime_type",
+  "sanitize_option",
+  "sanitize_meta",
+  "sanitize_url",
+  "sanitize_term_field",
+  "sanitize_post_field",
+  "sanitize_sql_orderby",
+  "sanitize_locale_name",
+  "sanitize_trackback_urls",
+  "sanitize_bookmark_field",
+  "sanitize_user_field",
+  "sanitize_comment_cookies",
+  "sanitize_category",
+  "sanitize_term",
+  "sanitize_post",
+  "esc_html",
+  "esc_attr",
+  "esc_url",
+  "esc_url_raw",
+  "esc_js",
+  "esc_textarea",
+  "esc_xml",
+  "esc_sql",
+  "esc_like",
+  "esc_html__",
+  "esc_attr__",
+  "esc_html_x",
+  "esc_attr_x",
+  "esc_xml__",
+  "wp_kses",
+  "wp_kses_post",
+  "wp_kses_data",
+  "wp_filter_kses",
+  "wp_filter_post_kses",
+  "wp_filter_nohtml_kses",
+  "wp_kses_one_attr",
+  "wp_kses_post_deep",
+  "wp_strip_all_tags",
+  "strip_tags",
+  "htmlspecialchars",
+  "htmlentities",
+  "tag_escape",
+  "wp_json_encode",
+  "json_encode",
+  "rawurlencode",
+  "urlencode",
+  "wp_validate_redirect",
+  "wp_sanitize_redirect",
+  "validate_file",
+  "wp_http_validate_url",
+  "basename",
+  "wp_basename",
+  "preg_quote",
+  "number_format",
+  "number_format_i18n",
+  "wp_parse_id_list",
+  "wp_parse_slug_list",
+  "rest_sanitize_boolean",
+  "rest_sanitize_value_from_schema",
+  "rest_sanitize_request_arg",
+  "filter_var",
+  "md5",
+  "sha1",
+  "hash",
+  "hash_hmac",
+  "wp_hash",
+  "crc32",
+  "ctype_digit",
+  "escapeshellarg",
+  "escapeshellcmd"
+ ],
+ "sink_args": {
+  "Dynamic call": [
+   0
+  ],
+  "Raw SQL call": [
+   0
+  ],
+  "SQL prepare() format": [
+   0
+  ],
+  "Outbound HTTP (unvalidated)": [
+   0
+  ],
+  "Outbound HTTP (validated)": [
+   0
+  ],
+  "Redirect": [
+   0
+  ],
+  "Header / cookie output": [
+   0,
+   1
+  ],
+  "Command execution": [
+   0
+  ],
+  "Code execution": [
+   0
+  ],
+  "Deserialisation": [
+   0
+  ],
+  "File read": [
+   0
+  ],
+  "XML parsing": [
+   0
+  ],
+  "Archive extraction": [
+   0,
+   1
+  ],
+  "Variable extraction": [
+   0
+  ],
+  "File write / delete / move": [
+   0,
+   1
+  ]
+ },
+ "kill_funcs": [
+  "isset",
+  "empty",
+  "count",
+  "sizeof",
+  "strlen",
+  "mb_strlen",
+  "in_array",
+  "array_key_exists",
+  "current_user_can",
+  "user_can",
+  "wp_verify_nonce",
+  "check_ajax_referer",
+  "check_admin_referer",
+  "function_exists",
+  "class_exists",
+  "method_exists",
+  "file_exists",
+  "hash_equals",
+  "version_compare",
+  "strpos",
+  "stripos",
+  "strrpos",
+  "str_contains",
+  "str_starts_with",
+  "str_ends_with",
+  "preg_match",
+  "preg_match_all",
+  "did_action",
+  "doing_action",
+  "time",
+  "microtime",
+  "gettype",
+  "get_class",
+  "boolval",
+  "wp_is_numeric_array",
+  "array_search"
+ ],
+ "request_functions": {
+  "getallheaders": "headers",
+  "apache_request_headers": "headers",
+  "getenv": "getenv",
+  "filter_input": "filter_input",
+  "filter_input_array": "filter_input"
+ },
+ "request_methods": [],
+ "store_read": {
+  "get_option": [
+   "option",
+   0
+  ],
+  "get_site_option": [
+   "site_option",
+   0
+  ],
+  "get_network_option": [
+   "site_option",
+   1
+  ],
+  "get_transient": [
+   "transient",
+   0
+  ],
+  "get_site_transient": [
+   "site_transient",
+   0
+  ],
+  "get_post_meta": [
+   "post_meta",
+   1
+  ],
+  "get_user_meta": [
+   "user_meta",
+   1
+  ],
+  "get_term_meta": [
+   "term_meta",
+   1
+  ],
+  "get_comment_meta": [
+   "comment_meta",
+   1
+  ],
+  "get_site_meta": [
+   "site_meta",
+   1
+  ],
+  "get_metadata": [
+   "*",
+   2
+  ],
+  "get_user_option": [
+   "user_meta",
+   0
+  ],
+  "get_theme_mod": [
+   "theme_mod",
+   0
+  ]
+ },
+ "store_write": {
+  "update_option": [
+   "option",
+   0,
+   1
+  ],
+  "add_option": [
+   "option",
+   0,
+   1
+  ],
+  "update_site_option": [
+   "site_option",
+   0,
+   1
+  ],
+  "add_site_option": [
+   "site_option",
+   0,
+   1
+  ],
+  "update_network_option": [
+   "site_option",
+   1,
+   2
+  ],
+  "add_network_option": [
+   "site_option",
+   1,
+   2
+  ],
+  "set_transient": [
+   "transient",
+   0,
+   1
+  ],
+  "set_site_transient": [
+   "site_transient",
+   0,
+   1
+  ],
+  "update_post_meta": [
+   "post_meta",
+   1,
+   2
+  ],
+  "add_post_meta": [
+   "post_meta",
+   1,
+   2
+  ],
+  "update_user_meta": [
+   "user_meta",
+   1,
+   2
+  ],
+  "add_user_meta": [
+   "user_meta",
+   1,
+   2
+  ],
+  "update_term_meta": [
+   "term_meta",
+   1,
+   2
+  ],
+  "add_term_meta": [
+   "term_meta",
+   1,
+   2
+  ],
+  "update_comment_meta": [
+   "comment_meta",
+   1,
+   2
+  ],
+  "add_comment_meta": [
+   "comment_meta",
+   1,
+   2
+  ],
+  "update_site_meta": [
+   "site_meta",
+   1,
+   2
+  ],
+  "add_site_meta": [
+   "site_meta",
+   1,
+   2
+  ],
+  "update_metadata": [
+   "*",
+   2,
+   3
+  ],
+  "add_metadata": [
+   "*",
+   2,
+   3
+  ],
+  "update_user_option": [
+   "user_meta",
+   1,
+   2
+  ],
+  "set_theme_mod": [
+   "theme_mod",
+   0,
+   1
+  ]
+ },
+ "url_funcs": [
+  "add_query_arg",
+  "home_url",
+  "site_url",
+  "admin_url",
+  "network_admin_url",
+  "network_site_url",
+  "network_home_url",
+  "get_admin_url",
+  "get_home_url",
+  "get_site_url",
+  "wp_login_url",
+  "wp_nonce_url",
+  "content_url",
+  "plugins_url",
+  "includes_url",
+  "self_admin_url",
+  "user_admin_url"
+ ],
+ "out_funcs": {
+  "printf": 1,
+  "vprintf": 1,
+  "wp_die": 0,
+  "print_r": 0,
+  "var_dump": 0,
+  "var_export": 0
+ },
+ "output_escapers": [
+  "esc_html",
+  "esc_attr",
+  "esc_url",
+  "esc_url_raw",
+  "esc_js",
+  "esc_textarea",
+  "esc_xml",
+  "esc_html__",
+  "esc_attr__",
+  "esc_html_x",
+  "esc_attr_x",
+  "esc_xml__",
+  "wp_kses",
+  "wp_kses_post",
+  "wp_kses_data",
+  "wp_filter_kses",
+  "wp_filter_post_kses",
+  "wp_filter_nohtml_kses",
+  "wp_kses_one_attr",
+  "wp_kses_post_deep",
+  "absint",
+  "intval",
+  "floatval",
+  "int cast",
+  "number_format",
+  "number_format_i18n",
+  "wp_json_encode",
+  "json_encode",
+  "htmlspecialchars",
+  "htmlentities",
+  "tag_escape",
+  "sanitize_html_class",
+  "sanitize_key",
+  "wp_strip_all_tags",
+  "strip_tags",
+  "rawurlencode",
+  "urlencode",
+  "sanitize_hex_color",
+  "sanitize_hex_color_no_hash",
+  "md5",
+  "sha1",
+  "hash",
+  "hash_hmac",
+  "wp_hash",
+  "crc32",
+  "wp_parse_id_list",
+  "rest_sanitize_boolean"
+ ],
+ "sql_safe": [
+  "absint",
+  "esc_like",
+  "esc_sql",
+  "floatval",
+  "hash",
+  "int cast",
+  "intval",
+  "md5",
+  "number_format",
+  "prepare",
+  "rest_sanitize_boolean",
+  "sanitize_key",
+  "sanitize_sql_orderby",
+  "sanitize_title_for_query",
+  "sha1",
+  "wp_hash",
+  "wp_parse_id_list"
+ ],
+ "sql_ignore_var_regex": "^V\\|\\$(?:wpdb|this->wpdb|table|table_name|this->table|this->meta_table|this->table_name|charset_collate)\\b",
+ "global_objects": {
+  "$wpdb": "wpdb",
+  "$wp_query": "WP_Query",
+  "$wp_the_query": "WP_Query",
+  "$wp": "WP",
+  "$wp_rewrite": "WP_Rewrite",
+  "$wp_filesystem": "WP_Filesystem_Base",
+  "$wp_embed": "WP_Embed",
+  "$wp_roles": "WP_Roles",
+  "$wp_scripts": "WP_Scripts",
+  "$wp_styles": "WP_Styles",
+  "$wp_customize": "WP_Customize_Manager",
+  "$current_user": "WP_User",
+  "$wp_locale": "WP_Locale",
+  "$wp_object_cache": "WP_Object_Cache",
+  "$wp_hasher": "PasswordHash",
+  "$wp_xmlrpc_server": "wp_xmlrpc_server",
+  "$wp_admin_bar": "WP_Admin_Bar",
+  "$wp_list_table": "WP_List_Table",
+  "$wp_meta_boxes": "",
+  "$wp_textdomain_registry": "WP_Textdomain_Registry",
+  "$wp_theme_json": "WP_Theme_JSON",
+  "$wp_post_types": "",
+  "$wp_sitemaps": "WP_Sitemaps",
+  "$wp_rest_server": "WP_REST_Server"
+ },
+ "include_constants": {
+  "ABSPATH": "",
+  "WPINC": "wp-includes",
+  "WP_CONTENT_DIR": "wp-content",
+  "WP_PLUGIN_DIR": "wp-content/plugins",
+  "BLOCKS_PATH": "wp-includes/blocks/",
+  "AKISMET__PLUGIN_DIR": "wp-content/plugins/akismet/",
+  "DIRECTORY_SEPARATOR": "/"
+ },
+ "include_functions": {
+  "plugin_dir_path": "dir_of_arg",
+  "trailingslashit": "arg",
+  "untrailingslashit": "arg",
+  "get_template_directory": "",
+  "get_stylesheet_directory": ""
+ },
+ "subsystems": [
+  [
+   "Bundled plugins",
+   "^wp-content/plugins/"
+  ],
+  [
+   "Bundled themes",
+   "^wp-content/themes/"
+  ],
+  [
+   "Third-party libraries",
+   "^wp-includes/(Requests|SimplePie|PHPMailer|ID3|IXR|Text|sodium_compat|php-ai-client|pomo|random_compat)/|^wp-admin/includes/class-pclzip\\.php$|^wp-includes/(class-snoopy|class-phpass|class-pop3|class-json|class-simplepie|class-requests|class-phpmailer|class-smtp|class-IXR)\\.php$"
+  ],
+  [
+   "JavaScript (core & admin)",
+   "\\.js$"
+  ],
+  [
+   "Public entry points",
+   "^(wp-login|wp-signup|wp-activate|wp-comments-post|wp-trackback|wp-mail|wp-cron|xmlrpc|wp-links-opml)\\.php$"
+  ],
+  [
+   "Bootstrap & config",
+   "^(index|wp-load|wp-settings|wp-blog-header|wp-config-sample)\\.php$|^wp-includes/(load|default-constants|default-filters|plugin|class-wp-hook|vars|version|compat|compat-utf8|error-protection|class-wp-fatal-error-handler|class-wp-paused-extensions-storage|wp-db|cache|cache-compat|class-wp-object-cache)\\.php$"
+  ],
+  [
+   "Admin: AJAX",
+   "^wp-admin/(admin-ajax\\.php|includes/ajax-actions\\.php)$"
+  ],
+  [
+   "Admin: upgrader & filesystem",
+   "^wp-admin/(update|update-core|includes/(update|update-core|file|class-[\\w-]*upgrader[\\w-]*|class-wp-filesystem-[\\w-]+|class-wp-automatic-updater|translation-install|plugin-install|class-ftp[\\w-]*))\\.php$"
+  ],
+  [
+   "Admin: network (multisite)",
+   "^wp-admin/network/|^wp-admin/includes/(ms|ms-admin-filters|ms-deprecated|network)\\.php$"
+  ],
+  [
+   "Admin: screens",
+   "^wp-admin/[^/]+\\.php$|^wp-admin/(user|maint)/"
+  ],
+  [
+   "Admin: includes",
+   "^wp-admin/includes/"
+  ],
+  [
+   "REST API",
+   "^wp-includes/rest-api(/|\\.php$)"
+  ],
+  [
+   "Abilities, AI & connectors",
+   "^wp-includes/(abilities-api|abilities|ai-client)/|^wp-includes/(abilities-api|abilities|connectors|ai-client)\\.php$"
+  ],
+  [
+   "HTML API, kses & formatting",
+   "^wp-includes/(html-api/|kses\\.php|formatting\\.php|class-wp-html|shortcodes\\.php)"
+  ],
+  [
+   "Interactivity API",
+   "^wp-includes/interactivity-api/"
+  ],
+  [
+   "Blocks & editor",
+   "^wp-includes/(blocks/|block-supports/|block-bindings/|block-patterns/|blocks\\.php|block-editor\\.php|block-patterns\\.php|block-bindings\\.php|block-template[\\w-]*\\.php|class-wp-block[\\w-]*\\.php|class-wp-navigation[\\w-]*\\.php|global-styles-and-settings\\.php|class-wp-theme-json[\\w-]*\\.php|style-engine|class-wp-duotone\\.php|fonts/|fonts\\.php|icons|class-wp-icons)"
+  ],
+  [
+   "Users, auth & capabilities",
+   "^wp-includes/(user|pluggable|pluggable-deprecated|capabilities|class-wp-user[\\w-]*|class-wp-roles?|class-wp-session-tokens|class-wp-user-meta-session-tokens|class-wp-application-passwords|class-wp-recovery-mode[\\w-]*|session|registration|class-wp-password[\\w-]*)\\.php$"
+  ],
+  [
+   "Database & options",
+   "^wp-includes/(class-wpdb|meta|option|class-wp-meta-query|class-wp-date-query|class-wp-tax-query|class-wp-metadata-lazyloader|class-wp-network-query|class-wp-site-query|class-wp-comment-query|class-wp-term-query|class-wp-user-query)\\.php$"
+  ],
+  [
+   "Routing, query & templates",
+   "^wp-includes/(class-wp|class-wp-query|class-wp-rewrite|rewrite|query|template-loader|template|canonical|general-template|link-template|post-template|author-template|category-template|comment-template|nav-menu-template|bookmark-template|class-wp-matchesmapregex|theme-templates|template-canvas|speculative-loading)\\.php$"
+  ],
+  [
+   "HTTP, remote & feeds",
+   "^wp-includes/(http|class-wp-http[\\w-]*|class-http|embed|class-wp-embed|class-wp-oembed[\\w-]*|feed[\\w-]*|class-wp-feed-cache[\\w-]*|class-wp-simplepie[\\w-]*|class-wp-xmlrpc-server|rss|rss-functions|class-feed|sitemaps|ms-files)(\\.php$|/)"
+  ],
+  [
+   "Media & files",
+   "^wp-includes/(media|media-template|class-wp-image-editor[\\w-]*|class-avif-info|class-wp-image[\\w-]*)\\.php$"
+  ],
+  [
+   "Themes, customizer & styles",
+   "^wp-includes/(theme|theme-i18n|theme-previews|class-wp-theme|class-wp-customize[\\w-]*|customize/|widgets|class-wp-widget[\\w-]*|widgets/|nav-menu|class-wp-nav-menu-widget|class-walker[\\w-]*)"
+  ],
+  [
+   "Content model (posts, terms, comments)",
+   "^wp-includes/(post|taxonomy|comment|revision|class-wp-post[\\w-]*|class-wp-term|class-wp-taxonomy|class-wp-comment|bookmark|category|post-formats|post-thumbnail-template|class-wp-walker|class-walker-comment)"
+  ],
+  [
+   "Multisite",
+   "^wp-includes/(ms-|class-wp-network|class-wp-site|ms\\.php)"
+  ],
+  [
+   "Internationalisation",
+   "^wp-includes/(l10n|l10n/|class-wp-locale[\\w-]*|class-wp-textdomain-registry)"
+  ],
+  [
+   "Cron",
+   "^wp-includes/cron\\.php$"
+  ],
+  [
+   "Scripts & styles loading",
+   "^wp-includes/(script-loader|script-modules|class-wp-scripts|class-wp-styles|class-wp-dependencies|class-wp-dependency|class-wp-script-modules|functions\\.wp-scripts|functions\\.wp-styles)"
+  ],
+  [
+   "Privacy",
+   "^wp-includes/class-wp-privacy|privacy"
+  ],
+  [
+   "Core utilities",
+   "^wp-includes/"
+  ],
+  [
+   "Other",
+   ".*"
+  ]
+ ],
+ "entry_exclude_regex": "^wp-(includes|content)/|(^|/)(vendor|node_modules)/",
+ "entry_path_regex": "^[^/]+\\.php$|^wp-admin/[^/]+\\.php$|^wp-admin/(network|user|maint)/[^/]+\\.php$",
+ "exit_guard_regex": "if\\s*\\(\\s*!\\s*defined\\(\\s*'(ABSPATH|WPINC|WP_ADMIN|IFRAME_REQUEST)'\\s*\\)\\s*\\)\\s*(?:\\{\\s*)?(?:exit|die)\\b",
+ "nonce_guard_regex": "^(check_ajax_referer|check_admin_referer|wp_verify_nonce)$",
+ "login_guard_regex": "^(is_user_logged_in|auth_redirect|wp_validate_auth_cookie)$",
+ "ref": {
+  "name": "WordPress Code Reference",
+  "function": "https://developer.wordpress.org/reference/functions/{fn}/",
+  "method": "https://developer.wordpress.org/reference/classes/{class}/{fn}/",
+  "class": "https://developer.wordpress.org/reference/classes/{class}/",
+  "hook": "https://developer.wordpress.org/reference/hooks/{hook}/",
+  "exclude_regex": "^wp-content/|^wp-includes/(Requests|SimplePie|PHPMailer|ID3|IXR|Text|sodium_compat|php-ai-client|pomo)/|class-pclzip"
+ },
+ "hooks_label": "Hooks",
+ "key_functions": [
+  "wp_create_nonce",
+  "wp_verify_nonce",
+  "wp_nonce_tick",
+  "wp_hash",
+  "wp_salt",
+  "wp_hash_password",
+  "wp_check_password",
+  "wp_generate_password",
+  "wp_rand",
+  "get_password_reset_key",
+  "check_password_reset_key",
+  "wp_generate_auth_cookie",
+  "wp_validate_auth_cookie",
+  "wp_parse_auth_cookie",
+  "wp_generate_user_request_key",
+  "wp_validate_user_request_key",
+  "WP_Session_Tokens::hash_token",
+  "WP_Application_Passwords::create_new_application_password",
+  "WP_Application_Passwords::check_password",
+  "wp_authenticate_application_password"
+ ],
+ "key_hooks": [
+  "nonce_life",
+  "nonce_user_logged_out",
+  "auth_cookie_expiration",
+  "password_reset_expiration",
+  "user_request_key_expiration",
+  "salt",
+  "random_password",
+  "wp_hash_password_algorithm",
+  "wp_hash_password_options",
+  "check_password",
+  "send_auth_cookies",
+  "secure_auth_cookie",
+  "application_password_is_api_request"
+ ],
+ "redirect_hooks": [
+  "allowed_redirect_hosts",
+  "wp_redirect",
+  "wp_redirect_status",
+  "wp_safe_redirect_fallback",
+  "login_redirect",
+  "logout_redirect",
+  "registration_redirect",
+  "redirect_canonical",
+  "x_redirect_by",
+  "wp_validate_redirect"
+ ],
+ "texts": {
+  "redirect_hint": "wp_redirect() follows any URL; wp_safe_redirect() limits it to allowed hosts. Check where the target comes from, and whether a URL builder (add_query_arg, admin_url …) receives request data.",
+  "sql_hint": "Queries whose SQL text includes a value with no prepare(), esc_sql() or integer cast seen on it, plus ORDER BY / LIMIT / IN () clauses built from values. Table names ($wpdb->posts and similar) are ignored.",
+  "output_hint": "echo/print/printf of a value with no esc_*(), wp_kses*() or integer cast seen on it. The context comes from the HTML or string literal before the value: URL and JS contexts need esc_url()/esc_js() or wp_json_encode(). \"Function result\" means the escaping, if any, happens inside that function.",
+  "magic_hint": "Deserialisation calls, then magic methods that could serve as gadgets. \"Throws\" marks methods whose body throws (WordPress hardens several classes this way).",
+  "sanitiser_caveat": "for example sanitize_text_field before SQL",
+  "lanes_hint": "How requests travel through WordPress, from entry point to output. Each step names the file and line.",
+  "roles_note": "Roles come from the default roles in schema.php and map_meta_cap(); plugins and filters can change them."
+ },
+ "lanes": [
+  [
+   "Front-end page request",
+   "A visitor loads a public URL.",
+   [
+    [
+     "index.php",
+     "file:index.php"
+    ],
+    [
+     "wp-blog-header.php",
+     "file:wp-blog-header.php"
+    ],
+    [
+     "wp-load.php",
+     "file:wp-load.php"
+    ],
+    [
+     "wp-settings.php (load core, plugins, theme)",
+     "file:wp-settings.php"
+    ],
+    [
+     "wp()",
+     "wp"
+    ],
+    [
+     "WP::main",
+     "WP::main"
+    ],
+    [
+     "WP::parse_request (rewrite rules → query vars)",
+     "WP::parse_request"
+    ],
+    [
+     "WP_Query::get_posts (SQL)",
+     "WP_Query::get_posts"
+    ],
+    [
+     "template-loader.php",
+     "file:wp-includes/template-loader.php"
+    ],
+    [
+     "do_blocks",
+     "do_blocks"
+    ],
+    [
+     "WP_Block::render",
+     "WP_Block::render"
+    ]
+   ]
+  ],
+  [
+   "Login & authentication",
+   "wp-login.php, auth cookies, application passwords, password reset.",
+   [
+    [
+     "wp-login.php",
+     "file:wp-login.php"
+    ],
+    [
+     "wp_signon",
+     "wp_signon"
+    ],
+    [
+     "wp_authenticate",
+     "wp_authenticate"
+    ],
+    [
+     "wp_authenticate_username_password",
+     "wp_authenticate_username_password"
+    ],
+    [
+     "wp_authenticate_application_password",
+     "wp_authenticate_application_password"
+    ],
+    [
+     "wp_set_auth_cookie",
+     "wp_set_auth_cookie"
+    ],
+    [
+     "wp_validate_auth_cookie (later requests)",
+     "wp_validate_auth_cookie"
+    ],
+    [
+     "retrieve_password (lost password)",
+     "retrieve_password"
+    ],
+    [
+     "reset_password",
+     "reset_password"
+    ]
+   ]
+  ],
+  [
+   "Admin screen",
+   "A logged-in user opens a wp-admin page.",
+   [
+    [
+     "wp-admin/<screen>.php",
+     "file:wp-admin/index.php"
+    ],
+    [
+     "wp-admin/admin.php",
+     "file:wp-admin/admin.php"
+    ],
+    [
+     "auth_redirect",
+     "auth_redirect"
+    ],
+    [
+     "current_user_can",
+     "current_user_can"
+    ],
+    [
+     "map_meta_cap",
+     "map_meta_cap"
+    ],
+    [
+     "check_admin_referer (nonce)",
+     "check_admin_referer"
+    ],
+    [
+     "admin-header.php / output",
+     "file:wp-admin/admin-header.php"
+    ]
+   ]
+  ],
+  [
+   "Admin AJAX",
+   "The browser calls wp-admin/admin-ajax.php?action=…",
+   [
+    [
+     "admin-ajax.php",
+     "file:wp-admin/admin-ajax.php"
+    ],
+    [
+     "hook wp_ajax_{$action} / wp_ajax_nopriv_{$action}",
+     "file:wp-admin/admin-ajax.php:192"
+    ],
+    [
+     "handler in ajax-actions.php",
+     "file:wp-admin/includes/ajax-actions.php"
+    ],
+    [
+     "check_ajax_referer",
+     "check_ajax_referer"
+    ],
+    [
+     "current_user_can",
+     "current_user_can"
+    ],
+    [
+     "wp_send_json",
+     "wp_send_json"
+    ]
+   ]
+  ],
+  [
+   "REST API request",
+   "/wp-json/… with cookie + nonce, application password, or anonymous.",
+   [
+    [
+     "rest_api_loaded",
+     "rest_api_loaded"
+    ],
+    [
+     "WP_REST_Server::serve_request",
+     "WP_REST_Server::serve_request"
+    ],
+    [
+     "rest_cookie_check_errors (cookie nonce check)",
+     "rest_cookie_check_errors"
+    ],
+    [
+     "WP_REST_Server::dispatch",
+     "WP_REST_Server::dispatch"
+    ],
+    [
+     "respond_to_request → permission_callback → callback",
+     "WP_REST_Server::respond_to_request"
+    ],
+    [
+     "example callback: media create_item",
+     "WP_REST_Attachments_Controller::create_item"
+    ]
+   ]
+  ],
+  [
+   "XML-RPC",
+   "POST /xmlrpc.php.",
+   [
+    [
+     "xmlrpc.php",
+     "file:xmlrpc.php"
+    ],
+    [
+     "wp_xmlrpc_server::serve_request",
+     "wp_xmlrpc_server::serve_request"
+    ],
+    [
+     "IXR_Server::call",
+     "IXR_Server::call"
+    ],
+    [
+     "system.multicall",
+     "IXR_Server::multiCall"
+    ],
+    [
+     "wp_xmlrpc_server::login",
+     "wp_xmlrpc_server::login"
+    ],
+    [
+     "pingback_ping (outbound fetch)",
+     "wp_xmlrpc_server::pingback_ping"
+    ]
+   ]
+  ],
+  [
+   "Comment submission",
+   "POST wp-comments-post.php.",
+   [
+    [
+     "wp-comments-post.php",
+     "file:wp-comments-post.php"
+    ],
+    [
+     "wp_handle_comment_submission",
+     "wp_handle_comment_submission"
+    ],
+    [
+     "wp_new_comment",
+     "wp_new_comment"
+    ],
+    [
+     "wp_allow_comment / flood check",
+     "wp_allow_comment"
+    ],
+    [
+     "wp_filter_comment (kses)",
+     "wp_filter_comment"
+    ],
+    [
+     "wp_insert_comment",
+     "wp_insert_comment"
+    ],
+    [
+     "wp_get_unapproved_comment_author_email (preview)",
+     "wp_get_unapproved_comment_author_email"
+    ]
+   ]
+  ],
+  [
+   "Media upload / sideload",
+   "A user uploads a file, or asks the server to fetch one from a URL.",
+   [
+    [
+     "POST /wp/v2/media",
+     "WP_REST_Attachments_Controller::create_item"
+    ],
+    [
+     "upload_from_url (URL sideload)",
+     "WP_REST_Attachments_Controller::upload_from_url"
+    ],
+    [
+     "download_url",
+     "download_url"
+    ],
+    [
+     "wp_http_validate_url",
+     "wp_http_validate_url"
+    ],
+    [
+     "_wp_handle_upload",
+     "_wp_handle_upload"
+    ],
+    [
+     "wp_check_filetype_and_ext",
+     "wp_check_filetype_and_ext"
+    ],
+    [
+     "wp_insert_attachment",
+     "wp_insert_attachment"
+    ],
+    [
+     "wp_generate_attachment_metadata",
+     "wp_generate_attachment_metadata"
+    ],
+    [
+     "client-side pipeline: finalize",
+     "WP_REST_Attachments_Controller::finalize_item"
+    ],
+    [
+     "wp_delete_attachment_files",
+     "wp_delete_attachment_files"
+    ]
+   ]
+  ],
+  [
+   "Updates & installs",
+   "Version checks and plugin/theme/core/translation installs.",
+   [
+    [
+     "wp_update_plugins",
+     "wp_update_plugins"
+    ],
+    [
+     "WP_Automatic_Updater::run",
+     "WP_Automatic_Updater::run"
+    ],
+    [
+     "WP_Upgrader::run",
+     "WP_Upgrader::run"
+    ],
+    [
+     "WP_Upgrader::download_package",
+     "WP_Upgrader::download_package"
+    ],
+    [
+     "unzip_file",
+     "unzip_file"
+    ],
+    [
+     "WP_Upgrader::install_package",
+     "WP_Upgrader::install_package"
+    ],
+    [
+     "move_dir",
+     "move_dir"
+    ],
+    [
+     "wp_is_maintenance_mode",
+     "wp_is_maintenance_mode"
+    ]
+   ]
+  ],
+  [
+   "Content save & render",
+   "Saving posts and rendering blocks.",
+   [
+    [
+     "wp_insert_post",
+     "wp_insert_post"
+    ],
+    [
+     "sanitize_post",
+     "sanitize_post"
+    ],
+    [
+     "wp_filter_post_kses",
+     "wp_filter_post_kses"
+    ],
+    [
+     "wp_kses",
+     "wp_kses"
+    ],
+    [
+     "safecss_filter_attr",
+     "safecss_filter_attr"
+    ],
+    [
+     "interactivity directive check",
+     "_wp_kses_directive_binds_value_restricted_attribute"
+    ],
+    [
+     "do_blocks",
+     "do_blocks"
+    ],
+    [
+     "WP_Interactivity_API::process_directives",
+     "WP_Interactivity_API::process_directives"
+    ],
+    [
+     "editor (browser): safeHTML",
+     "file:wp-includes/js/dist/dom.js:807"
+    ]
+   ]
+  ],
+  [
+   "WP-Cron",
+   "Scheduled tasks triggered by page loads or wp-cron.php.",
+   [
+    [
+     "spawn_cron",
+     "spawn_cron"
+    ],
+    [
+     "wp-cron.php",
+     "file:wp-cron.php"
+    ],
+    [
+     "wp_get_ready_cron_jobs",
+     "wp_get_ready_cron_jobs"
+    ]
+   ]
+  ]
+ ]
+}

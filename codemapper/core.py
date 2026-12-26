@@ -1,0 +1,528 @@
+"""Build the map: walk the source tree, run the language extractors, link everything, run framework modules,
+compute data flows and checks, and write one self-contained HTML file.
+"""
+import collections
+import datetime
+import fnmatch
+import importlib
+import json
+import os
+import posixpath
+import re
+import subprocess
+
+from . import includes as INC
+from . import profile as PR
+from .flows import Flows
+from .model import Model
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BASE = os.path.dirname(HERE)
+TEMPLATE = os.path.join(BASE, 'viewer', 'template.html')
+PHP_EXTRACTOR = os.path.join(BASE, 'engine', 'php', 'extract.php')
+
+LANG_EXT = {
+    'py': ['py', 'pyw'],
+    'cs': ['cs', 'cshtml', 'razor', 'aspx', 'ascx', 'master', 'asmx', 'ashx', 'asax', 'svc'],
+    'asp': ['asp', 'asa'],
+    'js': ['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'vue', 'svelte'],
+}
+LANG_NAMES = {'php': 'PHP', 'py': 'Python', 'cs': 'C# / .NET', 'asp': 'Classic ASP', 'js': 'JavaScript / TypeScript'}
+BASE_PROFILE = {'php': 'php', 'py': 'python', 'cs': 'csharp', 'asp': 'asp'}
+
+
+class Build:
+    """Shared state handed to framework modules."""
+
+    def __init__(self, root, opts):
+        self.root = os.path.abspath(root)
+        self.opts = opts
+        self.log = opts.get('log') or (lambda *a: None)
+        self.entries = []      # [kind, label, method, handlerFid, handlerText, lvl, gateFid, gateText, ownerFid, line, note, routeIdx]
+        self.routes = []       # dicts shown in the route panel
+        self.X, self.X_NOTE = None, {}
+        self.roles, self.metacaps = [], {}
+        self.cap_guards = {}   # guard name -> index of the capability argument
+        self.cap_prefix = {}   # capability prefix -> label
+        self.notes = []        # extra "how it was built" lines
+        self.limits = []       # extra "known limits" lines
+        self.kat = []          # [description, ok]
+        self.checks_extra = []
+        self.client = {}       # extra client-side data (framework specific)
+        self.extra = {}        # extra data for the viewer
+        self.schema = {}
+        self.routes_declared = set()   # languages whose routes a framework module read from config/registrations
+        self.version = opts.get('version') or ''
+        self.include_aliases = {}
+        self.include_fallback = []
+
+    # ---- helpers for framework modules
+    def add_entry(self, kind, label, handler, handler_text='', lvl='file', gate=-1, gate_text='', owner=-1, line=0, note='', method='', route=None):
+        ri = -1
+        if route is not None:
+            ri = len(self.routes)
+            self.routes.append(route)
+        self.entries.append([kind, label, method, handler if handler is not None else -1, handler_text, lvl, gate if gate is not None else -1, gate_text, owner, line, note, ri])
+        return ri
+
+    def add_dispatch(self, src, targets, line, note):
+        if src is None or src < 0:
+            return
+        seen = set(self.X[src][0::2])
+        for t in targets:
+            if t is not None and t >= 0 and t != src and t not in seen:
+                seen.add(t)
+                self.X[src] += [t, line]
+        self.X_NOTE[src] = note
+
+    def add_listener(self, hook, cb_fid, cb_text, owner, line, priority='', kind='listener'):
+        self.m.extra_listeners.append([hook, cb_fid, cb_text, owner, line, priority, kind])
+
+    def first_dyn_line(self, fid, default=None):
+        ls = [l for cat, what, l, txt in self.m.K[fid] if cat == 'Dynamic call']
+        return ls[0] if ls else (default or self.m.F[fid][2])
+
+    def files_matching(self, pattern):
+        rx = re.compile(fnmatch.translate(pattern))
+        return [f for f in self.all_files if rx.match(f)]
+
+    def read(self, rel):
+        with open(os.path.join(self.root, rel), encoding='utf-8', errors='replace') as h:
+            return h.read()
+
+    def method_fids(self, ci, public_only=True):
+        out = []
+        for fid in self.m.METHODS_OF.get(ci, []):
+            vis = self.m.VIS[fid]
+            name = self.m.F[fid][0]
+            if public_only and ('private' in vis or 'protected' in vis or 'static' in vis):
+                continue
+            if name.startswith('_') or name.lower() in ('__construct', '__destruct', 'init', 'initialize'):
+                continue
+            out.append(fid)
+        return out
+
+    def class_and_ancestors(self, ci):
+        out = []
+        while ci is not None and ci >= 0 and ci not in out:
+            out.append(ci)
+            ci = self.m.PARENT[ci]
+        return out
+
+    def extends_any(self, ci, names):
+        names = {n.lower() for n in names}
+        for c in self.class_and_ancestors(ci):
+            if self.m.classes[c][1].lower() in names:
+                return True
+        # unresolved parent named directly
+        return bool(self.m.classes[ci][5]) and self.m.classes[ci][5].split('\\')[-1].split('.')[-1].lower() in names
+
+
+def classify(rel, php_ext, has_asp):
+    ext = rel.rsplit('.', 1)[-1].lower() if '.' in rel.rsplit('/', 1)[-1] else ''
+    if ext == 'inc' and has_asp and 'inc' not in php_ext:
+        return 'asp'
+    if ext in php_ext:
+        return 'php'
+    for lang, exts in LANG_EXT.items():
+        if ext in exts:
+            if lang == 'js':
+                return 'minjs' if re.search(r'[.-]min\.js$|\.bundle\.js$', rel) else 'js'
+            return lang
+    return None
+
+
+def subsystem_auto(rel):
+    parts = rel.split('/')
+    if re.search(r'(^|/)(vendor|third_party|thirdparty|lib/external|bower_components|packages/[^/]+/node_modules)/', rel):
+        return 'Third-party libraries'
+    if 'node_modules' in parts:
+        return 'node_modules'
+    if re.search(r'(^|/)(tests?|spec|__tests__|fixtures)/', rel) or re.search(r'(_test|Test|Tests|\.spec|\.test)\.\w+$', rel):
+        return 'Tests'
+    if re.search(r'\.(js|mjs|cjs|jsx|ts|tsx|vue|svelte)$', rel):
+        return 'Client-side code'
+    if len(parts) == 1:
+        return '(root files)'
+    return parts[0] + '/'
+
+
+def run(root, opts):
+    B = Build(root, opts)
+    log = B.log
+    profiles_all = PR.available()
+
+    # ------------------------------------------------------------ files
+    all_files = []
+    skip_rx = re.compile(r'(^|/)(\.git|\.svn|\.hg|node_modules|\.idea|\.vscode|__pycache__|\.venv|venv|env|bin/Debug|bin/Release|obj)(/|$)')
+    excl = [x.strip('/') for x in (opts.get('exclude') or [])]
+
+    def excluded(rel):
+        return any(fnmatch.fnmatch(rel, x) or rel == x or rel.startswith(x + '/') for x in excl)
+    for dp, dn, fn in os.walk(B.root):
+        dn[:] = sorted(d for d in dn if not skip_rx.search(os.path.relpath(os.path.join(dp, d), B.root).replace(os.sep, '/') + '/')
+                       and not excluded(os.path.relpath(os.path.join(dp, d), B.root).replace(os.sep, '/')))
+        for f in sorted(fn):
+            p = os.path.join(dp, f)
+            rel = os.path.relpath(p, B.root).replace(os.sep, '/')
+            if os.path.islink(p) or excluded(rel):
+                continue
+            all_files.append(rel)
+    B.all_files = all_files
+
+    # ------------------------------------------------------------ frameworks and profiles
+    chosen = [x for x in (opts.get('profiles') or []) if x and x != 'auto']
+    detected = PR.detect(B.root, profiles_all, all_files) if not chosen or opts.get('auto') else []
+    names = chosen + [d for d in detected if d not in chosen]
+    has_asp = any(f.lower().endswith(('.asp', '.asa')) for f in all_files)
+    php_ext = set(profiles_all['php'].get('php_extensions', ['php']))
+    langs = sorted({classify(f, php_ext, has_asp) for f in all_files} - {None, 'js', 'minjs'})
+    merged = {}
+    for lang in langs:
+        base = BASE_PROFILE.get(lang)
+        if not base or base not in profiles_all:
+            continue
+        p = PR.resolve(base, profiles_all)
+        done = set()
+        for n in names:
+            if n in profiles_all and PR.resolve(n, profiles_all).get('language') == lang and n != base:
+                # a framework profile that extends another framework profile brings that one first
+                chain, par = [], n
+                while par and par != base and par in profiles_all and par not in chain:
+                    chain.append(par)
+                    par = profiles_all[par].get('extends')
+                for x in reversed(chain):
+                    if x not in done:
+                        done.add(x)
+                        p = PR.merge_into(p, json.loads(json.dumps(profiles_all[x])))
+        for extra in opts.get('extra_profiles') or []:
+            x = PR.load_extra(extra)
+            if x.get('language', lang) == lang:
+                p = PR.merge_into(p, x)
+        merged[lang] = p
+    frameworks = [n for n in names if n in profiles_all and n not in BASE_PROFILE.values()]
+    B.frameworks = frameworks
+    B.profiles = merged
+    log('languages:', ', '.join(LANG_NAMES.get(l, l) for l in langs) or 'none', '| frameworks:', ', '.join(frameworks) or 'none (generic)')
+    for lang, p in merged.items():
+        php_ext |= set(p.get('php_extensions', [])) if lang == 'php' else set()
+
+    files, fidx = [], {}
+    sub_rules = []
+    for p in merged.values():
+        sub_rules += [(n, re.compile(rx)) for n, rx in p.get('subsystems', [])]
+    for rel in all_files:
+        kind = classify(rel, php_ext, has_asp)
+        if not kind:
+            continue
+        sub = next((n for n, rx in sub_rules if rx.search(rel)), None) or subsystem_auto(rel)
+        fidx[rel] = len(files)
+        files.append([rel, sub, 0, kind])
+
+    # ------------------------------------------------------------ extractors
+    records = []
+    if 'php' in merged:
+        import shutil
+        if not shutil.which('php'):
+            raise SystemExit('PHP files were found but php-cli is not on the PATH. Install PHP 8.0 or later (with the tokenizer extension), '
+                             'or leave the PHP files out with --exclude.')
+        log('PHP: tokenizing', sum(1 for f in files if f[3] == 'php'), 'files')
+        prof = dict(merged['php'])
+        prof['php_extensions'] = sorted(php_ext)
+        proc = subprocess.run(['php', '-d', 'memory_limit=4G', '-d', 'error_reporting=E_ALL&~E_DEPRECATED', PHP_EXTRACTOR, B.root],
+                              input=json.dumps(prof), capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise SystemExit('PHP extractor failed:\n' + proc.stderr[-4000:])
+        for r in json.loads(proc.stdout):
+            r['lang'] = 'php'
+            if r['p'] in fidx:
+                records.append(r)
+    if 'py' in merged:
+        from .extractors import python_ast
+        log('Python: parsing', sum(1 for f in files if f[3] == 'py'), 'files')
+        records += python_ast.extract(B.root, [f[0] for f in files if f[3] == 'py'], merged['py'])
+    if 'cs' in merged:
+        from .extractors import csharp
+        log('C#/.NET: lexing', sum(1 for f in files if f[3] == 'cs'), 'files')
+        records += csharp.extract(B.root, [f[0] for f in files if f[3] == 'cs'], merged['cs'])
+    if 'asp' in merged:
+        from .extractors import asp
+        log('Classic ASP: lexing', sum(1 for f in files if f[3] == 'asp'), 'files')
+        records += asp.extract(B.root, [f[0] for f in files if f[3] == 'asp'], merged['asp'])
+    parse_errors = [r['p'] for r in records if 'err' in r]
+    records = [r for r in records if 'err' not in r]
+    for r in records:
+        files[fidx[r['p']]][2] = r.get('n', 0)
+    for row in files:
+        if row[3] in ('js', 'minjs') or not row[2]:
+            try:
+                with open(os.path.join(B.root, row[0]), encoding='utf-8', errors='replace') as h:
+                    row[2] = h.read().count('\n') + 1
+            except OSError:
+                pass
+
+    m = Model(B.root, records, files, fidx, merged)
+    B.m = m
+    B.files, B.fidx = files, fidx
+    mods = []
+    for n in frameworks:
+        try:
+            mods.append((n, importlib.import_module('codemapper.frameworks.' + n.replace('-', '_'))))
+        except ModuleNotFoundError:
+            mods.append((n, None))
+    from .frameworks import generic as GEN
+    B.version = B.version or next((v for n, mod in mods if mod and hasattr(mod, 'version') for v in [mod.version(B)] if v), '')
+
+    for n, mod in mods:
+        if mod and hasattr(mod, 'prepare'):
+            log('framework', n, ': prepare')
+            mod.prepare(B)
+    log('linking calls')
+    m.build_edges()
+    m.build_hooks()
+    B.X = [[] for _ in m.F]
+
+    # ------------------------------------------------------------ includes
+    INCLUDES = []
+    php_paths = [f[0] for f in files if f[3] == 'php']
+    consts, vars_, funcs = {}, {}, {}
+    for p in merged.values():
+        consts.update(p.get('include_constants') or {})
+        vars_.update(p.get('include_vars') or {})
+        funcs.update(p.get('include_functions') or {})
+    ev = INC.Evaluator(consts, vars_, funcs)
+    if php_paths and any(m.INCS):
+        INC.collect_defines(m.read, php_paths, ev)
+    for owner, line, expr, dyn in m.INCS:
+        lang = m.lang(owner)
+        tgt, guessed = INC.resolve(expr, files[m.F[owner][1]][0], ev, fidx, php_paths if lang == 'php' else [f[0] for f in files if f[3] == lang],
+                                   B.include_fallback, B.include_aliases, lang)
+        INCLUDES.append([owner, line, tgt, expr[:160], dyn, guessed])
+    I = [[] for _ in m.F]
+    IG = [[] for _ in m.F]
+    for owner, line, target, _, _, guessed in INCLUDES:
+        if target >= 0 and target in m.top_of and m.top_of[target] != owner:
+            (IG if guessed else I)[owner] += [m.top_of[target], line]
+    B.I, B.INCLUDES = I, INCLUDES
+
+    # ------------------------------------------------------------ entry points
+    log('entry points')
+    for n, mod in mods:
+        if mod and hasattr(mod, 'entries'):
+            mod.entries(B)
+    GEN.entries(B)
+
+    # ------------------------------------------------------------ data flow
+    log('data flow')
+    fl = Flows(m)
+    fl.run_threaded()
+    B.fl = fl
+    SINKS, SANS = fl.SINKS, fl.SANS
+
+    # ------------------------------------------------------------ bug-class lists
+    sql_ok = set()
+    ign = []
+    for p in merged.values():
+        sql_ok |= set(p.get('sql_safe') or [])
+        if p.get('sql_ignore_var_regex'):
+            ign.append(re.compile(p['sql_ignore_var_regex']))
+    SQLX = []
+    for u in range(len(m.F)):
+        for cat, name, line, args, extra in fl.FL[u]:
+            if cat not in ('Raw SQL call', 'SQL prepare() format'):
+                continue
+            t = {o: frozenset(s) for o, s in args[0][1]} if args and args[0][0] == 0 else {}
+            issues = []
+            for o, s in t.items():
+                if o.startswith('#'):
+                    issues.append(o[1:] + ' built from a value')
+                    continue
+                if s & sql_ok or any(r.match(o) for r in ign):
+                    continue
+                if o[0] == 'R':
+                    ex = fl.expand_R(u, o)
+                    bad = [x for x, s2 in ex.items() if not ((s2 | s) & sql_ok) and not x.startswith('#')]
+                    issues += [x[1:] + ' built from a value' for x in ex if x.startswith('#')]
+                    if bad:
+                        issues += ['from ' + o.split('|')[1] + '(): ' + ', '.join(sorted(b[2:] if b[0] in 'QS' else 'param ' + b[2:] for b in bad)[:3])]
+                    elif not ex:
+                        issues.append('result of ' + o.split('|')[1] + '()')
+                elif o[0] == 'V':
+                    issues.append('variable ' + o[2:])
+                elif o[0] == 'P':
+                    issues.append('parameter ' + o[2:])
+                else:
+                    issues.append(o[2:])
+            if issues:
+                SQLX.append([u, line, name if cat == 'Raw SQL call' else '->prepare() format', sorted(set(issues))[:6]])
+    OUTX = []
+    for u in range(len(m.F)):
+        for line, ctx, labels, txt in m.FACTS[u].get('o', []):
+            OUTX.append([u, line, ctx, ['R|' + o.split('|')[1].lstrip('->') + '()' if o[0] == 'R' else o for o in labels], txt[:80]])
+    STORE = [[kind, key, u, line, op] for u in range(len(m.F)) for kind, key, line, op in m.FACTS[u].get('st', [])]
+    LOOSE = [[u, line, txt] for u in range(len(m.F)) for line, txt in m.FACTS[u].get('lc', [])]
+    CHANGED = {}
+    if B.version:
+        for i in range(len(m.F)):
+            ch = [c for c in m.CH[i] if str(c[0]).startswith(B.version)]
+            if ch:
+                CHANGED[str(i)] = ch
+    MAGIC_NAMES = {'php': {'__wakeup', '__unserialize', '__destruct', '__tostring', '__get', '__set', '__isset', '__unset', '__call', '__callstatic', '__invoke', 'offsetget', 'offsetset', 'offsetexists', 'offsetunset', 'getiterator', '__serialize', '__sleep', '__set_state', '__debuginfo', '__clone'},
+                   'py': {'__reduce__', '__reduce_ex__', '__setstate__', '__getattr__', '__getattribute__', '__del__', '__call__', '__init_subclass__', '__class_getitem__', '__getstate__'},
+                   'cs': {'ondeserialized', 'ondeserializing', 'getobjectdata', 'readxml', 'finalize', 'dispose', 'readobject'}}
+    MAGIC_OUT = []
+    for i, f in enumerate(m.F):
+        if f[4] >= 0 and f[0].lower() in MAGIC_NAMES.get(m.lang(i), ()):
+            MAGIC_OUT.append([i, 1 if re.search(r'\bthrow\s+new\b|\braise\b', m.body(i)) else 0])
+
+    # ------------------------------------------------------------ JavaScript
+    JSK, JSR, JSM = [], [], []
+    JS_SINKS = [
+        ('innerHTML / outerHTML write', re.compile(r'\.(?:inner|outer)HTML\s*\+?=(?!=)')),
+        ('insertAdjacentHTML', re.compile(r'\.insertAdjacentHTML\s*\(')),
+        ('document.write', re.compile(r'\bdocument\.write(?:ln)?\s*\(')),
+        ('eval / new Function', re.compile(r'(?<![\w.$])eval\s*\(|\bnew\s+Function\s*\(')),
+        ('dangerouslySetInnerHTML / v-html', re.compile(r'dangerouslySetInnerHTML|\bv-html\s*=|\[innerHTML\]|bypassSecurityTrust\w+')),
+        ('jQuery .html() / DOM from string', re.compile(r'\.html\(\s*[^)\s]|\$\(\s*[\'"`]\s*<|\.(?:append|prepend|after|before|replaceWith)\(\s*[\'"`]\s*<')),
+        ('String timer', re.compile(r'\bset(?:Timeout|Interval)\s*\(\s*[\'"`]')),
+        ('postMessage listener', re.compile(r'addEventListener\(\s*[\'"]message[\'"]|\bonmessage\s*=')),
+        ('postMessage send', re.compile(r'\.postMessage\s*\(')),
+        ('Navigation / open', re.compile(r'\blocation(?:\.href)?\s*=(?!=)|\blocation\.(?:assign|replace)\s*\(|\bwindow\.open\s*\(')),
+        ('Prototype pollution pattern', re.compile(r'__proto__|constructor\s*\[\s*[\'"]prototype|\[\s*\w+\s*\]\s*\[\s*\w+\s*\]\s*=(?!=)')),
+        ('Storage of secrets', re.compile(r'(?:localStorage|sessionStorage)\.setItem\(\s*[\'"`][^\'"`]*(?:token|secret|password|jwt|key)', re.I)),
+    ]
+    js_ep = []
+    for p in merged.values():
+        if p.get('js_endpoint_regex'):
+            js_ep.append(re.compile(p['js_endpoint_regex']))
+    js_ep.append(re.compile(r'''[\'"`](/(?:api|rest|graphql|ajax|v\d+)/[\w\-/.{}:$()?<>\[\]\\+*]*)'''))
+    RX_MSG = re.compile(r'addEventListener\(\s*[\'"]message[\'"]|\bonmessage\s*=(?!=)')
+    for i, (rel, sub, n, kind) in enumerate(files):
+        if kind != 'js':
+            continue
+        try:
+            with open(os.path.join(B.root, rel), encoding='utf-8', errors='replace') as h:
+                L = h.read().split('\n')
+        except OSError:
+            continue
+        for ln, s in enumerate(L, 1):
+            st = s.strip()
+            if st.startswith(('//', '*', '/*')) or len(s) > 2000:
+                continue
+            for cat, rx in JS_SINKS:
+                if rx.search(s):
+                    JSK.append([cat, i, ln, st[:150]])
+            for rx in js_ep:
+                for mm in rx.finditer(s):
+                    JSR.append([mm.group(1)[:120], i, ln])
+            if RX_MSG.search(s):
+                win = '\n'.join(L[ln - 1:ln + 25])
+                JSM.append([i, ln, 1 if re.search(r'\.origin\b', win) else 0, st[:140]])
+    B.JSK = JSK
+    for n, mod in mods:
+        if mod and hasattr(mod, 'after_flows'):
+            mod.after_flows(B)
+
+    # ------------------------------------------------------------ checks
+    CHECKS, fn_diff = GEN.checks(B, parse_errors, INCLUDES, fl)
+    CHECKS += B.checks_extra
+    CHECKS += [['Known-answer: ' + n, int(bool(ok)), 1, 'Expected from reading the code; recomputed on every build.'] for n, ok in B.kat]
+
+    # ------------------------------------------------------------ lanes (profile data)
+    LANES, unresolved_steps = [], []
+    for p in merged.values():
+        for title, desc, steps in p.get('lanes', []):
+            row = []
+            for label, anchor in steps:
+                row.append(_step(B, label, anchor, unresolved_steps))
+            LANES.append([title, desc, row])
+
+    # ------------------------------------------------------------ output
+    subs = collections.OrderedDict()
+    for row in files:
+        subs.setdefault(row[1], [0, 0, 0])
+        subs[row[1]][0] += 1
+        subs[row[1]][1] += row[2]
+    for x in m.F:
+        if x[0] != '(top-level)':
+            subs[files[x[1]][1]][2] += 1
+    SUBOUT = [[n, *v] for n, v in subs.items() if v[0]]
+    capcfg = {'guards': {}, 'nonceRx': '', 'loginRx': '', 'prefix': {}}
+    for p in merged.values():
+        capcfg['nonceRx'] = capcfg['nonceRx'] or p.get('nonce_guard_regex', '')
+        capcfg['loginRx'] = capcfg['loginRx'] or p.get('login_guard_regex', '')
+        capcfg['guards'].update(p.get('cap_guards') or {})
+        capcfg['prefix'].update(p.get('cap_prefix_labels') or {})
+    capcfg['guards'].update(B.cap_guards)
+    capcfg['prefix'].update(B.cap_prefix)
+    texts, ref = {}, None
+    key_fns, key_hooks, redir_hooks, hooks_label = [], [], [], 'Hooks & events'
+    for p in merged.values():
+        texts.update(p.get('texts') or {})
+        ref = ref or p.get('ref')
+        key_fns += p.get('key_functions') or []
+        key_hooks += p.get('key_hooks') or []
+        redir_hooks += p.get('redirect_hooks') or []
+        hooks_label = p.get('hooks_label', hooks_label)
+    if not key_fns:
+        krx = re.compile(next((p.get('key_function_regex') for p in merged.values() if p.get('key_function_regex')), r'(token|nonce|csrf|passw|secret|signature|hmac|crypt|session|cookie)'), re.I)
+        key_fns = sorted({(m.classes[x[4]][1] + '::' if x[4] >= 0 else '') + x[0] for i, x in enumerate(m.F)
+                          if x[0] != '(top-level)' and krx.search(x[0]) and not re.search(r'(^|/)(tests?|vendor)/', files[x[1]][0])})[:80]
+    name = opts.get('name') or os.path.basename(B.root.rstrip('/')) or 'project'
+    DATA = {
+        'name': name, 'version': B.version, 'generated': datetime.date.today().isoformat(),
+        'frameworks': [PR.resolve(n, profiles_all).get('name', n) for n in frameworks], 'langs': [LANG_NAMES.get(l, l) for l in langs] + (['JavaScript / TypeScript'] if any(f[3] in ('js', 'minjs') for f in files) else []),
+        'files': files, 'classes': m.classes, 'F': m.F, 'C': m.C, 'Q': m.Q, 'A': m.A, 'R': m.R, 'O': m.O, 'G': m.G, 'S': m.S, 'K': m.K,
+        'I': I, 'IG': IG, 'X': B.X, 'xNote': B.X_NOTE, 'PN': m.PN, 'vis': m.VIS, 'attrs': m.ATTRS,
+        'sinks': SINKS, 'sans': SANS, 'flows': fl.FLOW_OUT, 'ps': fl.PS, 'psum': fl.PSUM, 'sqlx': SQLX, 'outx': OUTX, 'store': STORE, 'loose': LOOSE,
+        'roles': B.roles, 'metacaps': B.metacaps, 'capcfg': capcfg, 'schema': B.schema, 'changed': CHANGED, 'magic': MAGIC_OUT,
+        'jsm': JSM, 'jsk': JSK, 'jsr': JSR, 'client': B.client,
+        'hooks': m.HOOKS, 'hooksLabel': hooks_label, 'entries': B.entries, 'routes': B.routes, 'includes': INCLUDES, 'lanes': LANES, 'subs': SUBOUT,
+        'checks': CHECKS, 'fnDiff': fn_diff, 'notes': B.notes + [x for p in merged.values() for x in p.get('notes', [])], 'limits': B.limits,
+        'texts': texts, 'ref': ref, 'keyFns': key_fns, 'keyHooks': key_hooks, 'redirectHooks': redir_hooks, 'extra': B.extra,
+        'totals': collections.OrderedDict([
+            ('Files', len(files)), ('Lines', sum(r[2] for r in files if r[3] not in ('minjs',))),
+            ('Functions & methods', len(m.F) - len(records)), ('Classes', len(m.classes)), ('Call edges', sum(len(c) // 2 for c in m.C)),
+            ('Include edges', sum(len(i) // 2 for i in I) + sum(len(i) // 2 for i in IG)), ('Dispatcher edges', sum(len(x) // 2 for x in B.X)),
+            ('Hooks & events', len(m.HOOKS)), ('Entry points', len(B.entries)), ('Input reads', sum(len(s) for s in m.S)),
+            ('Security-relevant calls', sum(len(k) for k in m.K)), ('JS sink sites', len(JSK)), ('Source → sink data flows', len(fl.FLOW_OUT)),
+            ('Stored data reads/writes', len(STORE))]),
+    }
+    DATA['totals'] = {k: v for k, v in DATA['totals'].items() if v or k in ('Files', 'Functions & methods', 'Entry points')}
+    data_json = json.dumps(DATA, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
+    for secret in {B.root, os.path.dirname(B.root), os.path.expanduser('~')} - {'', '/'}:
+        if secret and len(secret) > 3 and secret in data_json:
+            where = [f[0] for f in files if secret in (open(os.path.join(B.root, f[0]), encoding='utf-8', errors='replace').read() if f[2] < 200000 else '')][:5]
+            raise SystemExit('refusing to write: an absolute local path (' + secret + ') would leak into the map. It appears in: '
+                             + (', '.join(where) or 'unknown') + '. Remove it or leave those paths out with --exclude.')
+    with open(TEMPLATE, encoding='utf-8') as h:
+        html = h.read().replace('__DATA__', data_json)
+    out = opts.get('out') or os.path.join(os.getcwd(), re.sub(r'[^\w.-]+', '-', name) + (('-' + B.version) if B.version else '') + '-code-map.html')
+    with open(out, 'w', encoding='utf-8') as h:
+        h.write(html)
+    return {'out': out, 'size': len(html), 'totals': DATA['totals'], 'checks': CHECKS, 'unresolved_steps': unresolved_steps,
+            'frameworks': frameworks, 'langs': langs, 'fn_diff': len(fn_diff), 'data': DATA if opts.get('return_data') else None}
+
+
+def _step(B, label, anchor, unresolved):
+    m = B.m
+    if anchor.startswith('file:'):
+        rel = anchor[5:]
+        line = 1
+        if ':' in rel:
+            rel, line = rel.rsplit(':', 1)
+            line = int(line)
+        if rel not in B.fidx:
+            unresolved.append(anchor)
+            return [label, anchor, -1, -1, 0]
+        fi = B.fidx[rel]
+        fid = m.top_of.get(fi, -1)
+        for i, x in enumerate(m.F):
+            if x[1] == fi and x[0] != '(top-level)' and x[2] <= line <= x[3]:
+                fid = i
+        return [label, anchor, fi, fid, line]
+    t = m.fn_by_name(anchor)
+    if t < 0:
+        unresolved.append(anchor)
+        return [label, anchor, -1, -1, 0]
+    return [label, anchor, m.F[t][1], t, m.F[t][2]]

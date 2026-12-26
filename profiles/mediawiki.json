@@ -1,0 +1,144 @@
+{
+  "name": "MediaWiki",
+  "language": "php",
+  "extends": "php",
+  "description": "MediaWiki core and extensions: WebRequest getters, special pages and API modules, permission and token checks, Html::rawElement / addHTML raw output, database query builders.",
+  "detect": {
+    "any": [
+      "includes/MediaWiki.php",
+      "includes/MediaWikiEntryPoint.php",
+      "includes/Request/WebRequest.php",
+      "includes/WebRequest.php"
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "request",
+      "recv": "(request|getrequest\\(\\))$",
+      "methods": [
+        "getval",
+        "gettext",
+        "getrawval",
+        "getint",
+        "getintornull",
+        "getbool",
+        "getfuzzybool",
+        "getcheck",
+        "getarray",
+        "getintarray",
+        "getvalues",
+        "getqueryvalues",
+        "getpostvalues",
+        "getcookie",
+        "getheader",
+        "getrawinput",
+        "getupload",
+        "getfilename",
+        "getfiletempname",
+        "getgpcval"
+      ],
+      "san": {
+        "getint": "int cast",
+        "getintornull": "int cast",
+        "getbool": "int cast",
+        "getfuzzybool": "int cast",
+        "getcheck": "int cast",
+        "getintarray": "int cast"
+      }
+    }
+  ],
+  "guard_methods": [
+    "isallowed",
+    "isallowedall",
+    "isallowedany",
+    "isregistered",
+    "isanon",
+    "matchedittoken",
+    "checkpermissions",
+    "usercan",
+    "authorizeread",
+    "authorizewrite",
+    "authorizeaction",
+    "probablycan",
+    "definitelycan",
+    "checkreadpermissions",
+    "checkexecutepermissions",
+    "mustbeposted",
+    "checkuserrightsany",
+    "requiresunblock",
+    "requirenamedusers",
+    "isloggedin"
+  ],
+  "cap_guards": {
+    "isallowed": 0,
+    "isallowedany": 0,
+    "checkuserrightsany": 0,
+    "authorizeread": 0,
+    "authorizewrite": 0
+  },
+  "nonce_guard_regex": "(matchedittoken|token|csrf)",
+  "login_guard_regex": "^(->)?(isregistered|isanon|isloggedin|requirenamedusers)$",
+  "sinks": {
+    "html::rawelement": "Markup marked safe"
+  },
+  "sink_methods": {
+    "addhtml": [
+      "Markup marked safe",
+      ""
+    ],
+    "addinlinescript": [
+      "Markup marked safe",
+      ""
+    ],
+    "query": [
+      "Raw SQL call",
+      "(db|dbr|dbw|database)"
+    ],
+    "select": [
+      "Raw SQL call",
+      "(db|dbr|dbw)"
+    ],
+    "where": [
+      "Raw SQL call",
+      "(querybuilder|qb|newselectquerybuilder\\(\\))"
+    ],
+    "conds": [
+      "Raw SQL call",
+      ""
+    ]
+  },
+  "sanitizer_methods": [
+    "addquotes",
+    "buildlike",
+    "makelist",
+    "encodeexpiry",
+    "escape",
+    "plain",
+    "parse",
+    "text"
+  ],
+  "sanitizers": [
+    "html::element",
+    "sanitizer::escapeid",
+    "sanitizer::escapeidforattribute",
+    "sanitizer::removehtmltags",
+    "sanitizer::checkcss",
+    "htmlspecialchars",
+    "wfescapewikitext",
+    "intval"
+  ],
+  "output_escapers": [
+    "html::element",
+    "htmlspecialchars",
+    "->escape",
+    "->plain",
+    "->text",
+    "sanitizer::removehtmltags",
+    "wfescapewikitext"
+  ],
+  "sql_safe": [
+    "->addquotes",
+    "->buildlike",
+    "->makelist"
+  ]
+}

@@ -1,0 +1,247 @@
+{
+  "name": "Moodle",
+  "language": "php",
+  "extends": "php",
+  "description": "Moodle: required_param/optional_param with PARAM_ types, require_login / require_capability / sesskey checks, $DB *_sql methods, output escaping (s(), format_string).",
+  "detect": {
+    "files": [
+      "lib/moodlelib.php",
+      "version.php"
+    ]
+  },
+  "request_functions": {
+    "required_param": {
+      "label": "required_param",
+      "filter_arg": 1,
+      "filter_safe": [
+        "param_int",
+        "param_bool",
+        "param_alpha",
+        "param_alphanum",
+        "param_alphaext",
+        "param_alphanumext",
+        "param_plugin",
+        "param_component",
+        "param_area",
+        "param_safedir",
+        "param_sequence",
+        "param_float",
+        "param_localisedfloat",
+        "param_lang",
+        "param_theme",
+        "param_auth",
+        "param_base64",
+        "param_capability",
+        "param_permission",
+        "param_stringid"
+      ],
+      "filter_partial": [
+        "param_text",
+        "param_notags",
+        "param_cleanhtml",
+        "param_url",
+        "param_localurl",
+        "param_path",
+        "param_safepath",
+        "param_file",
+        "param_email",
+        "param_username",
+        "param_tag",
+        "param_host",
+        "param_pem",
+        "param_tagid"
+      ]
+    },
+    "optional_param": {
+      "label": "optional_param",
+      "filter_arg": 2,
+      "filter_safe": [
+        "param_int",
+        "param_bool",
+        "param_alpha",
+        "param_alphanum",
+        "param_alphaext",
+        "param_alphanumext",
+        "param_plugin",
+        "param_component",
+        "param_area",
+        "param_safedir",
+        "param_sequence",
+        "param_float",
+        "param_localisedfloat",
+        "param_lang",
+        "param_theme",
+        "param_auth",
+        "param_base64",
+        "param_capability",
+        "param_permission",
+        "param_stringid"
+      ],
+      "filter_partial": [
+        "param_text",
+        "param_notags",
+        "param_cleanhtml",
+        "param_url",
+        "param_localurl",
+        "param_path",
+        "param_safepath",
+        "param_file",
+        "param_email",
+        "param_username",
+        "param_tag",
+        "param_host",
+        "param_pem",
+        "param_tagid"
+      ]
+    },
+    "required_param_array": {
+      "label": "required_param_array",
+      "filter_arg": 1,
+      "filter_safe": [
+        "param_int",
+        "param_bool",
+        "param_alpha",
+        "param_alphanum",
+        "param_alphanumext",
+        "param_float",
+        "param_sequence"
+      ]
+    },
+    "optional_param_array": {
+      "label": "optional_param_array",
+      "filter_arg": 2,
+      "filter_safe": [
+        "param_int",
+        "param_bool",
+        "param_alpha",
+        "param_alphanum",
+        "param_alphanumext",
+        "param_float",
+        "param_sequence"
+      ]
+    }
+  },
+  "guards": [
+    "require_login",
+    "require_course_login",
+    "require_capability",
+    "has_capability",
+    "has_any_capability",
+    "has_all_capabilities",
+    "require_sesskey",
+    "confirm_sesskey",
+    "is_siteadmin",
+    "require_admin",
+    "isloggedin",
+    "isguestuser",
+    "require_user_key_login",
+    "validate_context"
+  ],
+  "cap_guards": {
+    "require_capability": 0,
+    "has_capability": 0
+  },
+  "nonce_guard_regex": "(sesskey|require_sesskey|confirm_sesskey)",
+  "login_guard_regex": "^(require_login|require_course_login|isloggedin|require_user_key_login)$",
+  "sink_methods": {
+    "execute": [
+      "Raw SQL call",
+      "db"
+    ],
+    "get_records_sql": [
+      "Raw SQL call",
+      "db"
+    ],
+    "get_record_sql": [
+      "Raw SQL call",
+      "db"
+    ],
+    "get_field_sql": [
+      "Raw SQL call",
+      "db"
+    ],
+    "get_fieldset_sql": [
+      "Raw SQL call",
+      "db"
+    ],
+    "get_recordset_sql": [
+      "Raw SQL call",
+      "db"
+    ],
+    "count_records_sql": [
+      "Raw SQL call",
+      "db"
+    ],
+    "get_records_select": [
+      "Raw SQL call",
+      "db"
+    ],
+    "get_records_sql_menu": [
+      "Raw SQL call",
+      "db"
+    ],
+    "record_exists_sql": [
+      "Raw SQL call",
+      "db"
+    ],
+    "delete_records_select": [
+      "Raw SQL call",
+      "db"
+    ],
+    "set_field_select": [
+      "Raw SQL call",
+      "db"
+    ]
+  },
+  "sink_args": {
+    "Raw SQL call": [
+      0,
+      1
+    ]
+  },
+  "sanitizers": [
+    "s",
+    "p",
+    "format_string",
+    "format_text",
+    "clean_param",
+    "clean_text",
+    "strip_tags",
+    "shorten_text",
+    "html_to_text",
+    "moodle_url"
+  ],
+  "output_escapers": [
+    "s",
+    "p",
+    "format_string",
+    "format_text",
+    "clean_text",
+    "filtered (param_int)",
+    "filtered (param_alphanum)",
+    "filtered (param_alpha)",
+    "filtered (param_bool)",
+    "filtered (param_alphanumext)",
+    "filtered (param_float)",
+    "filtered (param_sequence)"
+  ],
+  "sql_safe": [
+    "filtered (param_int)",
+    "filtered (param_alpha)",
+    "filtered (param_alphanum)",
+    "filtered (param_alphaext)",
+    "filtered (param_alphanumext)",
+    "filtered (param_bool)",
+    "filtered (param_float)",
+    "filtered (param_sequence)",
+    "filtered (param_plugin)",
+    "filtered (param_component)",
+    "filtered (param_safedir)"
+  ],
+  "sql_ignore_var_regex": "^V\\|\\$(?:\\w*sql\\w*|\\w*where\\w*|\\w*select\\w*|\\w*params\\w*|\\w*from\\w*|\\w*join\\w*|\\w*order\\w*|\\w*fields\\w*|\\w*table\\w*)\\b",
+  "texts": {
+    "sql_hint": "$DB *_sql / *_select methods whose SQL text includes a value with no placeholder, safe PARAM_ type or integer cast seen on it. Values passed in the params array are bound.",
+    "sanitiser_caveat": "for example PARAM_TEXT before SQL",
+    "roles_note": "Capabilities are checked by name; which roles hold them is site configuration (db/access.php archetypes give the defaults)."
+  }
+}

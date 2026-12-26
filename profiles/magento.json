@@ -1,0 +1,60 @@
+{
+  "name": "Magento / Adobe Commerce",
+  "language": "php",
+  "extends": "php",
+  "description": "Magento 2: getRequest()->getParam reads, admin ACL (_isAllowed, ADMIN_RESOURCE, isAllowed), form keys, escaper methods, raw SQL through the connection, controllers.",
+  "detect": {
+    "any": [
+      "bin/magento",
+      "app/etc/di.xml"
+    ]
+  },
+  "request_methods": [
+    {
+      "label": "request",
+      "recv": "(request|getrequest\\(\\))$",
+      "methods": [
+        "getparam",
+        "getparams",
+        "getpost",
+        "getpostvalue",
+        "getquery",
+        "getcookie",
+        "getserver",
+        "getcontent",
+        "getfiles",
+        "getheader"
+      ]
+    }
+  ],
+  "guard_methods": [
+    "isallowed",
+    "_isallowed",
+    "validate",
+    "isloggedin",
+    "authenticate"
+  ],
+  "sanitizer_methods": [
+    "escapehtml",
+    "escapehtmlattr",
+    "escapeurl",
+    "escapejs",
+    "escapecss",
+    "quote",
+    "quoteinto",
+    "quoteidentifier"
+  ],
+  "output_escapers": [
+    "->escapehtml",
+    "->escapehtmlattr",
+    "->escapeurl",
+    "->escapejs",
+    "->escapecss"
+  ],
+  "sql_safe": [
+    "->quote",
+    "->quoteinto",
+    "->quoteidentifier"
+  ],
+  "nonce_guard_regex": "(formkey|form_key|validate)"
+}
