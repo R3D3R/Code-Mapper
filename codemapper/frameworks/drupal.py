@@ -17,9 +17,8 @@ NON_ACCESS = {'_format', '_method', '_content_type_format', '_module_dependencie
 
 
 def version(B):
-    p = os.path.join(B.root, 'core', 'lib', 'Drupal.php')
-    if os.path.isfile(p):
-        mm = re.search(r"const\s+VERSION\s*=\s*'([^']+)'", open(p, encoding='utf-8', errors='replace').read())
+    if B.has_app_file('core/lib/Drupal.php'):
+        mm = re.search(r"const\s+VERSION\s*=\s*'([^']+)'", B.read_app('core/lib/Drupal.php'))
         if mm:
             return mm.group(1)
     return ''
@@ -29,7 +28,7 @@ def _modules(B):
     """directory -> machine name, from *.info.yml."""
     out = {}
     for rel in B.all_files:
-        if rel.endswith('.info.yml'):
+        if B.local_path(rel) is not None and rel.endswith('.info.yml'):
             out[os.path.dirname(rel)] = os.path.basename(rel)[:-9]
     return out
 
@@ -45,7 +44,8 @@ def prepare(B):
     mods = _modules(B)
     for fi, f in enumerate(B.files):
         rel = f[0]
-        if f[3] != 'php' or not re.search(r'\.(module|inc|install|theme|profile|engine)$', rel) or '/tests/' in rel or rel.startswith('vendor/'):
+        local = B.local_path(rel)
+        if local is None or f[3] != 'php' or not re.search(r'\.(module|inc|install|theme|profile|engine)$', local) or '/tests/' in '/' + local or local.startswith('vendor/'):
             continue
         d = os.path.dirname(rel)
         mod = None
@@ -59,11 +59,15 @@ def prepare(B):
                 if hook in fired or hook.endswith('_alter') or hook.startswith(('preprocess', 'theme_suggestions', 'form_')):
                     B.add_listener(hook, fid, n, fid, m.F[fid][2], '', 'procedural hook')
     for fid, attrs in enumerate(m.ATTRS):
+        if B.local_path(B.files[m.F[fid][1]][0]) is None:
+            continue
         for a in attrs or []:
             mm = re.match(r'''(?:[\w\\]*\\)?(?:Hook|LegacyHook)\(\s*(?:hook:\s*)?['"]([\w]+)['"]''', a.strip())
             if mm:
                 B.add_listener(mm.group(1), fid, m.cls_name(fid) + '::' + m.F[fid][0], fid, m.F[fid][2], '', '#[Hook]')
     for ci, c in enumerate(m.classes):
+        if B.local_path(B.files[c[2]][0]) is None:
+            continue
         for a in c[10] or []:
             mm = re.match(r'''(?:[\w\\]*\\)?Hook\(\s*['"]([\w]+)['"].*?method:\s*['"](\w+)['"]''', a.strip(), re.S)
             if mm:
@@ -79,7 +83,8 @@ def _entity_handlers(B):
     out = {}
     for ci, c in enumerate(m.classes):
         rel = B.files[c[2]][0]
-        if '/Entity/' not in rel or '/tests/' in rel:
+        local = B.local_path(rel)
+        if local is None or '/Entity/' not in '/' + local or '/tests/' in '/' + local:
             continue
         src = m.read(rel)
         head = src[:src.find('\nclass ' + c[1]) if ('\nclass ' + c[1]) in src else len(src)]
@@ -107,7 +112,8 @@ def _roles(B):
     base = 'core/profiles/standard/config/install/'
     rows = []
     for rel in B.all_files:
-        if rel.startswith(base) and re.match(r'user\.role\.\w+\.ya?ml$', rel[len(base):]):
+        local = B.local_path(rel)
+        if local is not None and local.startswith(base) and re.match(r'user\.role\.\w+\.ya?ml$', local[len(base):]):
             try:
                 d = yamlish.load(os.path.join(B.root, rel)) or {}
             except Exception:
@@ -169,7 +175,8 @@ def entries(B):
 
     handlers = {'ctrl': [], 'build': [], 'submit': [], 'validate': []}
     for rel in B.all_files:
-        if not rel.endswith('.routing.yml') or '/tests/' in rel or rel.startswith('vendor/'):
+        local = B.local_path(rel)
+        if local is None or not local.endswith('.routing.yml') or '/tests/' in '/' + local or local.startswith('vendor/'):
             continue
         try:
             d = yamlish.load(os.path.join(B.root, rel)) or {}
@@ -241,7 +248,8 @@ def entries(B):
     # REST resource plugins
     for ci, c in enumerate(m.classes):
         rel = B.files[c[2]][0]
-        if '/tests/' in rel:
+        local = B.local_path(rel)
+        if local is None or '/tests/' in '/' + local:
             continue
         src_head = None
         for a in c[10] or []:
@@ -269,7 +277,7 @@ def entries(B):
         f = m.fid_of(cname, mname)
         if f >= 0:
             B.add_dispatch(f, handlers[k], B.first_dyn_line(f), note)
-    B.extra['bootstrap'] = [p for p in ('index.php', 'core/includes/bootstrap.inc', 'autoload.php') if p in B.fidx]
+    B.extra['bootstrap'] = [B.app_path(p) for p in ('index.php', 'core/includes/bootstrap.inc', 'autoload.php') if B.app_path(p) in B.fidx]
     B._drupal = (services, lowest)
 
 
@@ -287,7 +295,7 @@ def after_flows(B):
         e[0], e[5], e[6], e[7], e[10] = 'Drupal route', lvl, gf, '; '.join(k + ': ' + v for k, v in acc.items()), note + ' (declared with #[Route] on the controller method)'
         nm = RX_NAME.search(txt)
         B.routes[e[11]].update({'reqs': e[7], 'name': nm.group(1) if nm else ''})
-    if 'core/lib/Drupal.php' not in B.fidx:
+    if B.app_path('core/lib/Drupal.php') not in B.fidx:
         return
     login = [e for e in B.entries if e[0] == 'Drupal route' and e[1] == '/user/login']
     logout = [e for e in B.entries if e[0] == 'Drupal route' and e[1] == '/user/logout']

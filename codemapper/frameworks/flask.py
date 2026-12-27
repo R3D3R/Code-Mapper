@@ -7,9 +7,7 @@ from . import _pycommon as PY
 
 def _prefixes(B):
     out = {}
-    for f in B.files:
-        if f[3] != 'py':
-            continue
+    for f in PY.files(B):
         src = B.read(f[0])
         for mm in re.finditer(r'''(\w+)\s*=\s*(?:\w+\.)?Blueprint\(([^)]*)\)''', src):
             p = re.search(r'''url_prefix\s*=\s*['"]([^'"]*)['"]''', mm.group(2))
@@ -25,9 +23,7 @@ def entries(B):
     m = B.m
     pre = _prefixes(B)
     n = PY.decorator_routes(B, 'Flask', pre)
-    for f in B.files:
-        if f[3] != 'py':
-            continue
+    for f in PY.files(B):
         src = B.read(f[0])
         fi = B.fidx[f[0]]
         for mm in re.finditer(r'''(\w+)\.add_url_rule\(\s*['"]([^'"]+)['"]([^\n]*?)view_func\s*=\s*([\w.]+?)(?:\.as_view\([^)]*\))?\s*[,)]''', src):
@@ -42,7 +38,7 @@ def entries(B):
                 targets = [(idx, 'GET')]
             elif kind == 'c':
                 for verb in ('get', 'post', 'put', 'patch', 'delete', 'dispatch_request'):
-                    t = m.resolve_method(idx, verb)
+                    t = PY.resolve_method(B, idx, verb)
                     if t is not None:
                         targets.append((t, verb.upper() if verb != 'dispatch_request' else 'ANY'))
             for t, verb in targets or [(-1, 'ANY')]:

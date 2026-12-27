@@ -237,6 +237,26 @@
     ]
   },
   "global_objects": {},
+  "include_root_values": {
+    "constants": [
+      "JPATH_ROOT",
+      "JPATH_SITE",
+      "JPATH_BASE",
+      "JPATH_PUBLIC",
+      "JPATH_CONFIGURATION",
+      "JPATH_ADMINISTRATOR",
+      "JPATH_API",
+      "JPATH_LIBRARIES",
+      "JPATH_PLUGINS",
+      "JPATH_INSTALLATION",
+      "JPATH_THEMES",
+      "JPATH_CACHE",
+      "JPATH_MANIFESTS",
+      "JPATH_CLI",
+      "JPATH_PLATFORM",
+      "JPATH_LIBRARY"
+    ]
+  },
   "include_constants": {
     "JPATH_ROOT": "",
     "JPATH_SITE": "",

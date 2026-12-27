@@ -8,9 +8,8 @@ from . import _phpcommon as PC
 
 
 def version(B):
-    p = os.path.join(B.root, 'includes', 'constants.php')
-    if os.path.isfile(p):
-        mm = re.search(r"define\(\s*'PHPBB_VERSION'\s*,\s*'([^']+)'", open(p, encoding='utf-8', errors='replace').read())
+    if B.has_app_file('includes/constants.php'):
+        mm = re.search(r"define\(\s*'PHPBB_VERSION'\s*,\s*'([^']+)'", B.read_app('includes/constants.php'))
         if mm:
             return mm.group(1)
     return ''
@@ -30,8 +29,8 @@ def entries(B):
     mains = []
     for ci, c in enumerate(m.classes):
         mm = re.match(r'(acp|mcp|ucp)_\w+$', c[1])
-        rel = B.files[c[2]][0]
-        if not mm or not re.match(r'(includes/(acp|mcp|ucp)/|ext/)', rel):
+        rel = B.local_path(B.files[c[2]][0])
+        if rel is None or not mm or not re.match(r'(includes/(acp|mcp|ucp)/|ext/)', rel):
             continue
         t = m.resolve_method(ci, 'main')
         if t is None:
@@ -50,7 +49,8 @@ def entries(B):
     services = PC.load_services(B, r'(^|/)config/(default/container/)?services[\w.]*\.ya?ml$|(^|/)ext/.+/config/services[\w.]*\.ya?ml$')
     handlers = []
     for rel in B.all_files:
-        if not re.search(r'(config/default/routing/[\w.]+\.ya?ml|ext/.+/config/routing\.ya?ml)$', rel):
+        local = B.local_path(rel)
+        if local is None or not re.search(r'(config/default/routing/[\w.]+\.ya?ml|ext/.+/config/routing\.ya?ml)$', local):
             continue
         try:
             d = yamlish.load(os.path.join(B.root, rel)) or {}

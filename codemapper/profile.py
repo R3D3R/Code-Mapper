@@ -5,7 +5,6 @@ A profile may name another in "extends". Merging rules, applied parent first:
   * a key listed in "_replace" is replaced instead of merged;
   * a dict value of null deletes that key.
 """
-import fnmatch
 import json
 import os
 
@@ -69,48 +68,22 @@ def load_extra(path):
         return json.load(h)
 
 
-def detect(root, profiles, file_list):
-    """Framework profiles whose "detect" rules match the source tree, most specific first.
+def discover(root, profiles, file_list, selected=()):
+    """Detected profile names mapped to their application prefixes within the scan root.
 
-    detect = {"files": [paths that must all exist], "any": [glob patterns, one must match a path],
-              "content": [[glob, regex], ...] (one file matching glob must contain regex; first 400 files checked)}
+    Prefixes are empty for the selected folder itself, otherwise end in '/'.
+    Only retained files participate, including when locating explicitly selected profiles.
     """
-    import re
-    hits = []
-    paths = set(file_list)
-    dirs = set()
-    for p in file_list:
-        parts = p.split('/')
-        for i in range(1, len(parts)):
-            dirs.add('/'.join(parts[:i]))
-    for name, p in profiles.items():
-        d = p.get('detect')
-        if not d:
-            continue
-        score = 0
-        if d.get('files'):
-            if all(f in paths or f in dirs for f in d['files']):
-                score += 10 * len(d['files'])
-        if d.get('any'):
-            for pat in d['any']:
-                if any(fnmatch.fnmatch(x, pat) for x in paths) or any(fnmatch.fnmatch(x, pat) for x in dirs):
-                    score += 3
-                    break
-        if not score and d.get('content'):
-            for glob, rx in d['content']:
-                r = re.compile(rx, re.M)
-                cand = [x for x in file_list if fnmatch.fnmatch(x, glob)][:400]
-                for x in cand:
-                    try:
-                        with open(os.path.join(root, x), encoding='utf-8', errors='replace') as h:
-                            if r.search(h.read(200000)):
-                                score += 2
-                                break
-                    except OSError:
-                        pass
-                if score:
-                    break
-        if score:
-            hits.append((score, name))
-    hits.sort(reverse=True)
-    return [n for _, n in hits]
+    from .roots import discover as discover_roots
+    return discover_roots(root, profiles, file_list, selected)
+
+
+def detect(root, profiles, file_list):
+    """Detected framework profiles, most specific first (compatibility API)."""
+    return list(discover(root, profiles, file_list))
+
+
+def infer_language_root(root, profiles, file_list, language):
+    """Locate unmarked generic code without treating a language base as a framework."""
+    from .roots import infer_language_root as infer_root
+    return infer_root(root, profiles, file_list, language)

@@ -17,23 +17,22 @@ def entries(B):
     m = B.m
     files = B.files
     for lang in ('php', 'asp'):
-        p = B.profiles.get(lang)
-        if not p:
+        if not B.profiles.get(lang):
             continue
-        path_rx = re.compile(p['entry_path_regex']) if p.get('entry_path_regex') else None
-        path_prefix = getattr(B, 'entry_path_prefixes', {}).get(lang, '')
-        excl = re.compile(p['entry_exclude_regex']) if p.get('entry_exclude_regex') else None
-        exit_rx = re.compile(p['exit_guard_regex']) if p.get('exit_guard_regex') else None
         for fi, (rel, sub, n, kind) in enumerate(files):
             if kind != lang or fi not in m.top_of:
                 continue
             if lang == 'asp' and rel.lower().endswith('.inc'):
                 continue
+            p, local = B.file_profile(rel, lang)
+            path_rx = re.compile(p['entry_path_regex']) if p.get('entry_path_regex') else None
+            excl = re.compile(p['entry_exclude_regex']) if p.get('entry_exclude_regex') else None
+            exit_rx = re.compile(p['exit_guard_regex']) if p.get('exit_guard_regex') else None
             if path_rx is not None:
-                if not rel.startswith(path_prefix) or not path_rx.search(rel[len(path_prefix):]):
+                if not path_rx.search(local):
                     continue
             else:
-                if excl is not None and excl.search(rel):
+                if excl is not None and excl.search(local):
                     continue
                 top = m.FACTS[m.top_of[fi]]
                 if not any(top.get(k) for k in ACTIVE) and lang == 'php':
@@ -51,10 +50,12 @@ def entries(B):
 
     # PHP 8 attribute routes (Symfony, Laravel route attributes, Spatie, API Platform ...)
     found = 0
-    pp = B.profiles.get('php') or {}
-    ex_rx = re.compile(pp['entry_exclude_regex']) if pp.get('entry_exclude_regex') else None
     for fid, attrs in enumerate(m.ATTRS):
-        if not attrs or m.lang(fid) != 'php' or (ex_rx is not None and ex_rx.search(files[m.F[fid][1]][0])):
+        if not attrs or m.lang(fid) != 'php':
+            continue
+        pp, local = B.file_profile(files[m.F[fid][1]][0], 'php')
+        ex_rx = re.compile(pp['entry_exclude_regex']) if pp.get('entry_exclude_regex') else None
+        if ex_rx is not None and ex_rx.search(local):
             continue
         for a in attrs:
             mm = RX_ATTR_ROUTE.match(a.strip())
@@ -83,19 +84,25 @@ def entries(B):
 
     # guessed controller actions (only when nothing declared routes for that language)
     for lang in ('php', 'py', 'cs'):
-        p = B.profiles.get(lang)
-        if not p or lang in B.routes_declared or not p.get('controller_class_regex'):
+        if not B.profiles.get(lang):
             continue
-        crx = re.compile(p['controller_class_regex'])
-        prx = re.compile(p.get('controller_path_regex') or r'$^')
-        excl = re.compile(p['entry_exclude_regex']) if p.get('entry_exclude_regex') else None
         for ci, c in enumerate(m.classes):
             rel = files[c[2]][0]
-            if files[c[2]][3] != lang or c[0] != 'class' or (excl is not None and excl.search(rel)):
+            if files[c[2]][3] != lang or c[0] != 'class':
+                continue
+            if lang in B.routes_declared and B.local_path(rel, lang) is not None:
+                continue
+            p, local = B.file_profile(rel, lang)
+            if not p.get('controller_class_regex'):
+                continue
+            crx = re.compile(p['controller_class_regex'])
+            prx = re.compile(p.get('controller_path_regex') or r'$^')
+            excl = re.compile(p['entry_exclude_regex']) if p.get('entry_exclude_regex') else None
+            if excl is not None and excl.search(local):
                 continue
             if 'abstract' in str(c[10]).lower():
                 continue
-            if not (crx.search(c[1]) or prx.search(rel)):
+            if not (crx.search(c[1]) or prx.search(local)):
                 continue
             for fid in B.method_fids(ci):
                 B.add_entry('Controller action (guessed)', c[1] + '::' + m.F[fid][0], fid, '', 'guess', owner=fid, line=m.F[fid][2],

@@ -1,9 +1,36 @@
 """Helpers shared by the Python web framework modules."""
 import ast
-import os
 import re
 
 RX_DEC_ROUTE = re.compile(r'''^([\w.]+)\.(route|get|post|put|patch|delete|head|options|api_route|websocket)\(\s*(?:(?:rule|path)\s*=\s*)?[rfbu]?['"]([^'"]*)['"](.*)\)\s*$''', re.S)
+
+
+def files(B):
+    """Python files belonging to the selected application; graph indices stay unchanged."""
+    return (f for f in B.files if f[3] == 'py' and B.local_path(f[0], 'py') is not None)
+
+
+def file_in_scope(B, fi):
+    return 0 <= fi < len(B.files) and B.files[fi][3] == 'py' and B.local_path(B.files[fi][0], 'py') is not None
+
+
+def function_in_scope(B, fid):
+    return 0 <= fid < len(B.m.F) and file_in_scope(B, B.m.F[fid][1])
+
+
+def class_in_scope(B, ci):
+    return 0 <= ci < len(B.m.classes) and file_in_scope(B, B.m.classes[ci][2])
+
+
+def class_and_ancestors(B, ci):
+    return [c for c in B.class_and_ancestors(ci) if class_in_scope(B, c)]
+
+
+def resolve_method(B, ci, name):
+    if not class_in_scope(B, ci):
+        return None
+    fid = B.m.resolve_method(ci, name)
+    return fid if fid is not None and function_in_scope(B, fid) else None
 
 
 def access_level(B, decs, extra_text=''):
@@ -31,10 +58,12 @@ def module_file(B, modname):
     """'pkg.mod' -> file index of pkg/mod.py or pkg/mod/__init__.py (searching sub-folders too)."""
     p = modname.replace('.', '/')
     for c in (p + '.py', p + '/__init__.py'):
-        if c in B.fidx:
-            return B.fidx[c]
+        scoped = B.app_path(c, 'py')
+        if scoped in B.fidx and file_in_scope(B, B.fidx[scoped]):
+            return B.fidx[scoped]
     for rel, fi in B.fidx.items():
-        if rel.endswith('/' + p + '.py') or rel.endswith('/' + p + '/__init__.py'):
+        local = B.local_path(rel, 'py')
+        if file_in_scope(B, fi) and (local.endswith('/' + p + '.py') or local.endswith('/' + p + '/__init__.py')):
             return fi
     return -1
 
@@ -42,11 +71,11 @@ def module_file(B, modname):
 def fn_in_module(B, qual):
     """'pkg.mod.func' or 'pkg.mod.Class' -> ('f', fid) / ('c', class index) / (None, -1)."""
     m = B.m
-    ids = m.func_q['py'].get(qual.lower())
+    ids = [fid for fid in m.func_q['py'].get(qual.lower(), []) if function_in_scope(B, fid)]
     if ids:
         return 'f', ids[0]
     ci = m.cls_fq['py'].get(qual.lower())
-    if ci is not None:
+    if ci is not None and class_in_scope(B, ci):
         return 'c', ci
     # re-exported names: pkg/__init__.py imports
     mod, _, name = qual.rpartition('.')
@@ -65,6 +94,8 @@ def fn_in_module(B, qual):
 
 
 def parse(B, rel):
+    if not file_in_scope(B, B.fidx.get(rel, -1)):
+        return None
     try:
         return ast.parse(B.read(rel))
     except (SyntaxError, ValueError):
@@ -86,10 +117,11 @@ def decorator_routes(B, framework_label, prefix_map, verbs_default='GET'):
     excl = re.compile(p['entry_exclude_regex']) if p.get('entry_exclude_regex') else None
     n = 0
     for fid, decs in enumerate(m.ATTRS):
-        if not decs or m.lang(fid) != 'py':
+        if not decs or not function_in_scope(B, fid):
             continue
         rel = B.files[m.F[fid][1]][0]
-        if excl is not None and excl.search(rel):
+        local = B.local_path(rel, 'py')
+        if local is None or (excl is not None and excl.search(local)):
             continue
         for d in decs:
             mm = RX_DEC_ROUTE.match(d.strip())

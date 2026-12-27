@@ -33,7 +33,7 @@ excluded folders and built-in skips such as `.git/` and `node_modules/` are omit
 ```sh
 python3 codemap.py path/to/source                      # writes <folder>-code-map.html in the current folder
 python3 codemap.py path/to/source -o map.html -n "My app" -V 2.4.1
-python3 codemap.py path/to/source -p drupal            # force a profile instead of detecting
+python3 codemap.py path/to/source -p PROFILE           # choose a profile shown by --list-profiles
 python3 codemap.py path/to/source -e tests -e "*/fixtures/*"   # leave paths out
 python3 codemap.py path/to/source -eF tests cache -ef config.php "*.min.js"
 python3 codemap.py --list-profiles
@@ -48,14 +48,14 @@ from the Code-Mapper folder, or use the full path to `codemap.py` from any worki
 python3 /path/to/Code-Mapper/codemap.py /path/to/unpacked-release/source -o map.html
 ```
 
-Choose the application's source root: for a Joomla release, that is the folder containing
-`index.php`, `administrator/`, `components/`, and `libraries/`. Some release folders wrap those
-files in a `source/` subfolder. Relative source and output arguments are resolved from your current
-working directory; profiles, extractors, and the viewer are loaded from the Code-Mapper installation.
+The selected folder and its subfolders are read recursively. File paths and exclusion patterns start
+at the selected folder (for example, `source/cache` when the application is inside `source/`). Relative
+source and output arguments are resolved from your current working directory; profiles, extractors,
+and the viewer are loaded from the Code-Mapper installation.
 
-A Joomla installation nested below the selected folder is also recognised. File paths and exclusion
-patterns still start at the selected folder (for example, `source/cache` when scanning the wrapper).
-If the selected tree contains multiple Joomla installations, scan them separately or exclude the others.
+Applications nested inside wrapper folders are detected using the same profile rules as applications
+at the selected root. Entry-point URLs remain relative to the application, while source links keep
+the full path relative to the selected folder.
 
 **Requirements:** Python 3.8 or later (standard library only). For PHP code, `php` 8.0 or later on the
 PATH with the tokenizer extension (enabled by default). Node.js is only needed to run the viewer tests.
@@ -153,6 +153,9 @@ See [docs/PROFILES.md](docs/PROFILES.md) for every key, and
 
 ## Accuracy and limits
 
+* If multiple independent applications use the same language in the selected tree, Code-Mapper stops
+  and lists their roots. Scan each application separately or exclude the others; their route settings
+  and symbols cannot safely be combined in one analysis. Supporting libraries remain part of the scan.
 * The analysis is static. Calls through variables, reflection and runtime-built names are listed as
   dynamic calls, not followed. Routes, listeners and services added at runtime by extensions, dependency
   injection containers or configuration stored in a database are not known.

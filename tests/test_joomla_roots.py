@@ -149,7 +149,7 @@ class JoomlaRootTests(unittest.TestCase):
 
     def test_multiple_roots_are_explicitly_rejected(self):
         write_fixture(self.wrapper / 'second')
-        with self.assertRaisesRegex(SystemExit, 'Multiple Joomla application roots'):
+        with self.assertRaisesRegex(SystemExit, 'Multiple PHP application roots'):
             self.scan(self.wrapper)
         # Excluding the other tree makes the remaining root unambiguous.
         data = self.scan(self.wrapper, exclude=['second'])

@@ -66,6 +66,7 @@ name plus a regular expression on the receiver as written (`$this->db`, `cursor`
 | `sql_format_methods` | Method → receiver regex for `prepare(format, args…)`-style APIs whose arguments are escaped. |
 | `not_callback_arg` | Functions whose string argument is a name check, not a callback (`function_exists`). |
 | `include_constants`, `include_vars`, `include_functions` | Values used to evaluate include paths: constant → path, variable → path, function → `arg` / `dir_of_arg` / `trailing` / literal. |
+| `include_root_values` | Names in `constants`, `vars`, and `functions` whose literal values start at the application root. These receive its scan-relative prefix for nested applications. Omit string fragments (such as `WPINC`), extensions and function behavior tokens. |
 | `php_extensions`, `skip_dirs_regex` | Files to read. |
 | `wordpress_api` | Enables WordPress-specific extraction (REST routes, shortcodes, cron, Interactivity API). |
 | `loose_compare_regex` | Names near `==` / `!=` that look like tokens. |

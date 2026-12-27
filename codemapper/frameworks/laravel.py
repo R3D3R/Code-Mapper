@@ -104,7 +104,8 @@ def entries(B):
     m = B.m
     n = 0
     for rel in B.all_files:
-        if not (rel.startswith('routes/') and rel.endswith('.php')) or rel not in B.fidx:
+        local = B.local_path(rel)
+        if local is None or not (local.startswith('routes/') and local.endswith('.php')) or rel not in B.fidx:
             continue
         src = B.read(rel)
         fi = B.fidx[rel]
@@ -180,7 +181,7 @@ def entries(B):
                 n += 1
     # Blade raw output
     for f in B.files:
-        if f[0].endswith('.blade.php') and f[3] == 'php':
+        if B.local_path(f[0]) is not None and f[0].endswith('.blade.php') and f[3] == 'php':
             fi = B.fidx[f[0]]
             top = m.top_of.get(fi)
             if top is None:

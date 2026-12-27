@@ -7,9 +7,7 @@ from . import _pycommon as PY
 
 def entries(B):
     pre, deps = {}, {}
-    for f in B.files:
-        if f[3] != 'py':
-            continue
+    for f in PY.files(B):
         src = B.read(f[0])
         for mm in re.finditer(r'''(\w+)\s*=\s*(?:\w+\.)?(?:APIRouter|FastAPI|Starlette)\(([^)]*(?:\([^)]*\)[^)]*)*)\)''', src):
             p = re.search(r'''prefix\s*=\s*['"]([^'"]*)['"]''', mm.group(2))
@@ -28,7 +26,7 @@ def entries(B):
     n = PY.decorator_routes(B, 'FastAPI', pre)
     for e in B.entries[before:]:
         fid = e[3]
-        if fid < 0:
+        if not PY.function_in_scope(B, fid):
             continue
         var = next((PY.RX_DEC_ROUTE.match(d.strip()).group(1).split('.')[-1] for d in m.ATTRS[fid] if PY.RX_DEC_ROUTE.match(d.strip())), '')
         extra = ' '.join(x for x in m.ATTRS[fid] if x.startswith('param:')) + ' ' + deps.get(var, '')

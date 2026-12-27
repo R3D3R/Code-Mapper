@@ -17,17 +17,17 @@ ROLE_ORDER = ['subscriber', 'contributor', 'author', 'editor', 'administrator']
 
 
 def version(B):
-    p = os.path.join(B.root, 'wp-includes', 'version.php')
-    if os.path.isfile(p):
-        mm = re.search(r"\$wp_version\s*=\s*'([^']+)'", open(p, encoding='utf-8', errors='replace').read())
+    if B.has_app_file('wp-includes/version.php'):
+        mm = re.search(r"\$wp_version\s*=\s*'([^']+)'", B.read_app('wp-includes/version.php'))
         if mm:
             return re.sub(r'-.*$', '', mm.group(1))
     return ''
 
 
 def prepare(B):
-    B.include_aliases['wp-config.php'] = 'wp-config-sample.php'   # the site config is not shipped; its template is
-    B.include_fallback.append('wp-admin')
+    B.include_aliases[B.app_path('wp-config.php')] = B.app_path('wp-config-sample.php')   # the site config is not shipped; its template is
+    B.include_aliases['wp-config.php'] = B.app_path('wp-config-sample.php')
+    B.include_fallback.append(B.app_path('wp-admin'))
     B.notes.append("WordPress: REST routes registered by a parent controller are listed once per subclass that runs that registration; core post types and taxonomies with show_in_rest are expanded. Gates come from the REST permission_callback (__return_true or a missing callback = no login), wp_ajax_ / wp_ajax_nopriv_, admin_post_ / admin_post_nopriv_, XML-RPC handlers that call login(), and auth_redirect() in an entry file's include chain.")
     B.notes.append('WordPress: role capabilities come from populate_roles*() in wp-admin/includes/schema.php and meta capabilities from the case blocks of map_meta_cap(); the role shown is the lowest default role holding one of them. Plugins and filters can change both.')
     B.limits.append('WordPress: plugins and themes add hooks, routes and callbacks at runtime; only what the analysed code registers is shown.')
@@ -89,6 +89,7 @@ def eval_route(expr, props):
 
 
 def _core_rest_objects(B, rel, fn_name, default_ctrl):
+    rel = B.app_path(rel)
     if rel not in B.fidx:
         return []
     src = B.read(rel)
@@ -166,16 +167,23 @@ def _runs_parent(m, ci, mname):
 
 def entries(B):
     m = B.m
+    def inside(fid):
+        return fid >= 0 and B.local_path(B.files[m.F[fid][1]][0]) is not None
+
     B.routes_declared.add('php')
     cache = {}
     objs = _core_rest_objects(B, 'wp-includes/post.php', 'register_post_type', 'WP_REST_Posts_Controller') + \
         [o[:4] + (set(), '', '') for o in _core_rest_objects(B, 'wp-includes/taxonomy.php', 'register_taxonomy', 'WP_REST_Terms_Controller')]
     REST = []   # [namespace, route, ownerFid, line, endpoints, argsText, controllerLabel, allow_batch, schemaFid, classIdx]
     for fid, (ns, route, line, eps, argstxt, allow_batch, schema_m) in m.REST_RAW:
+        if not inside(fid):
+            continue
         oc = m.F[fid][4]
         variants = [oc] if oc >= 0 else [-1]
         if oc >= 0:
-            variants += [d for d in m.descendants(oc) if _runs_parent(m, d, m.F[fid][0])]
+            variants += [d for d in m.descendants(oc)
+                         if B.local_path(B.files[m.classes[d][2]][0]) is not None
+                         and _runs_parent(m, d, m.F[fid][0])]
         for vc in variants:
             props = _class_props(B, vc, cache) if vc >= 0 else {}
             vname = m.classes[vc][1] if vc >= 0 else ''
@@ -244,20 +252,22 @@ def entries(B):
             B.add_entry('REST route', path, e[1], e[2], 'public' if pub else 'perm', -1 if pub else e[3], pt or '(no permission_callback)', r[2], r[3], note, e[0], rt)
     # AJAX
     ajax = []
-    if 'wp-admin/admin-ajax.php' in B.fidx:
-        aj = B.read('wp-admin/admin-ajax.php')
+    ajax_path = B.app_path('wp-admin/admin-ajax.php')
+    if ajax_path in B.fidx:
+        aj = B.read(ajax_path)
         for arr in ('core_actions_get', 'core_actions_post', 'core_actions_post_deprecated'):
             mm = re.search(r'\$' + arr + r'\s*=\s*array\((.*?)\);', aj, re.S)
             for a in re.findall(r"'([^']+)'", mm.group(1) if mm else ''):
-                ids = m.func_by['php'].get('wp_ajax_' + a.replace('-', '_'), [])
-                ajax.append([a, 0, ids[0] if ids else -1, 'wp_ajax_' + a.replace('-', '_'), m.top_of[B.fidx['wp-admin/admin-ajax.php']], 0,
+                ids = [fid for fid in m.func_by['php'].get('wp_ajax_' + a.replace('-', '_'), []) if inside(fid)]
+                ajax.append([a, 0, ids[0] if ids else -1, 'wp_ajax_' + a.replace('-', '_'), m.top_of[B.fidx[ajax_path]], 0,
                              'core (' + ('GET' if arr == 'core_actions_get' else 'POST') + (', deprecated' if 'deprecated' in arr else '') + ')'])
     admin_post = []
     for h, rows in m.HL.items():
         for prefix, bucket, nopriv in (('wp_ajax_nopriv_', ajax, 1), ('wp_ajax_', ajax, 0), ('admin_post_nopriv_', admin_post, 1), ('admin_post_', admin_post, 0)):
             if h.startswith(prefix) and '{' not in h and not (prefix == 'wp_ajax_' and h.startswith('wp_ajax_nopriv_')) and not (prefix == 'admin_post_' and h.startswith('admin_post_nopriv_')):
                 for owner, cbid, cbtxt, line, pri, kind, dyn in rows:
-                    bucket.append([h[len(prefix):], nopriv, cbid, cbtxt, owner, line, 'add_action'])
+                    if inside(owner):
+                        bucket.append([h[len(prefix):], nopriv, cbid, cbtxt, owner, line, 'add_action'])
                 break
     for a in ajax:
         B.add_entry('AJAX action', 'admin-ajax.php?action=' + a[0], a[2], a[3], 'public' if a[1] else 'login', owner=a[4], line=a[5],
@@ -267,7 +277,7 @@ def entries(B):
                     note='admin_post_nopriv_: logged-out visitors.' if a[1] else 'admin_post_: any logged-in user.')
     # XML-RPC
     xmlrpc = []
-    xr = 'wp-includes/class-wp-xmlrpc-server.php'
+    xr = B.app_path('wp-includes/class-wp-xmlrpc-server.php')
     if xr in B.fidx:
         ci = m.class_index('wp_xmlrpc_server')
         login_ids = {m.resolve_method(ci, 'login'), m.resolve_method(ci, 'login_pass_ok')} - {None}
@@ -280,12 +290,14 @@ def entries(B):
                 li = t >= 0 and any(v in login_ids for v in m.C[t][0::2])
                 B.add_entry('XML-RPC method', mm.group(1), t, mm.group(2), 'login' if li else 'public', owner=m.top_of[B.fidx[xr]], line=i,
                             note='Handler calls wp_xmlrpc_server::login(): valid username and password needed; capability checks follow in the handler.' if li else 'Handler does not call login() directly: check whether it needs credentials.')
-    for tag, cbid, cbtxt, owner, line in m.SHORT:
+    shortcodes = [row for row in m.SHORT if inside(row[3])]
+    for tag, cbid, cbtxt, owner, line in shortcodes:
         B.add_entry('Shortcode', '[' + tag + ']', cbid, cbtxt, 'content', owner=owner, line=line, note='Runs when stored content is rendered; whoever can save that content controls the attributes.')
     # blocks
     blocks = []
     for rel in B.all_files:
-        if not rel.endswith('/block.json'):
+        local = B.local_path(rel)
+        if local is None or not local.endswith('/block.json'):
             continue
         try:
             meta = json.load(open(os.path.join(B.root, rel), encoding='utf-8'))
@@ -305,8 +317,12 @@ def entries(B):
         B.add_entry('Block', name, rfid, 'static (saved HTML)' if rfid < 0 else '', 'content', note='Runs when stored block content is rendered; whoever can save that content controls the attributes.',
                     route={'path': name, 'block': [rel, attrs, interactive, blocks[-1][5]]})
     for hook, fid, line in m.CRON:
+        if not inside(fid):
+            continue
         hi = m.hidx.get(hook)
         for l in (m.HOOKS[hi][3] if hi is not None else []):
+            if not inside(l[0]):
+                continue
             B.add_entry('Cron event', hook, l[1], l[2], 'internal', owner=fid, line=line, note='Runs from WP-Cron, not called directly by a request.')
     # dispatchers
     rs = m.fid_of('WP_REST_Server', 'respond_to_request')
@@ -315,26 +331,29 @@ def entries(B):
     ix = m.fid_of('IXR_Server', 'call')
     B.add_dispatch(ix, xmlrpc, B.first_dyn_line(ix) if ix >= 0 else 0, 'calls the XML-RPC method handler (call_user_func)')
     dst = (m.func_by['php'].get('do_shortcode_tag') or [-1])[0]
-    B.add_dispatch(dst, [s[1] for s in m.SHORT], B.first_dyn_line(dst) if dst >= 0 else 0, 'calls the shortcode callback (call_user_func)')
+    B.add_dispatch(dst, [s[1] for s in shortcodes], B.first_dyn_line(dst) if dst >= 0 else 0, 'calls the shortcode callback (call_user_func)')
     wb = m.fid_of('WP_Block', 'render')
     B.add_dispatch(wb, [b[2] for b in blocks], B.first_dyn_line(wb) if wb >= 0 else 0, 'calls the block type render_callback (call_user_func)')
     for rel, rows, note in (('wp-admin/admin-ajax.php', ajax, 'fires wp_ajax_{action} / wp_ajax_nopriv_{action}'), ('wp-admin/admin-post.php', admin_post, 'fires admin_post_{action} / admin_post_nopriv_{action}')):
+        rel = B.app_path(rel)
         if rel in B.fidx:
             tf = m.top_of[B.fidx[rel]]
             hl = [l for name, kind, l, dyn, *_ in m.FACTS[tf].get('hf', []) if dyn]
             B.add_dispatch(tf, [a[2] for a in rows], hl[0] if hl else 1, note)
-    if 'wp-cron.php' in B.fidx:
-        tf = m.top_of[B.fidx['wp-cron.php']]
+    cron_path = B.app_path('wp-cron.php')
+    if cron_path in B.fidx:
+        tf = m.top_of[B.fidx[cron_path]]
         hl = [l for name, kind, l, dyn, *_ in m.FACTS[tf].get('hf', []) if dyn]
-        cron_l = [l[1] for c in m.CRON for h in [c[0]] if h in m.hidx for l in m.HOOKS[m.hidx[h]][3]]
+        cron_l = [l[1] for c in m.CRON if inside(c[1]) for h in [c[0]] if h in m.hidx
+                  for l in m.HOOKS[m.hidx[h]][3] if inside(l[0])]
         B.add_dispatch(tf, cron_l, hl[0] if hl else 1, 'fires each due cron event hook (do_action_ref_array)')
     B.extra['wpBlocks'] = blocks
-    B.extra['bootstrap'] = [p for p in ('wp-load.php', 'wp-settings.php', 'wp-blog-header.php') if p in B.fidx]
+    B.extra['bootstrap'] = [B.app_path(p) for p in ('wp-load.php', 'wp-settings.php', 'wp-blog-header.php') if B.app_path(p) in B.fidx]
     # roles and meta capabilities
-    if 'wp-admin/includes/schema.php' in B.fidx:
+    if B.app_path('wp-admin/includes/schema.php') in B.fidx:
         rolecaps = {r: set() for r in ROLE_ORDER}
         cur, role_list = [], []
-        for L in B.read('wp-admin/includes/schema.php').split('\n'):
+        for L in B.read_app('wp-admin/includes/schema.php').split('\n'):
             if re.match(r'\s*function\s', L):
                 cur, role_list = [], []
             mm = re.search(r"\$roles\s*=\s*(?:array\(|\[)([^\)\]]*)", L)
@@ -388,6 +407,8 @@ def after_flows(B):
     rx_store = re.compile(r'\bstore\)?\(\s*[\'"]([\w/\-]+)[\'"]')
     rx_dir = re.compile(r'data-wp-([a-z][\w\-]*)')
     for i, (rel, sub, n, kind) in enumerate(B.files):
+        if B.local_path(rel) is None:
+            continue
         if kind == 'js':
             txt = B.read(rel)
             for mm in rx_store.finditer(txt):
@@ -403,7 +424,7 @@ def after_flows(B):
     if jsst or phpdir or ist:
         B.client['interactivity'] = {'jsst': jsst, 'phpdir': phpdir, 'ist': ist, 'blocks': [b for b in B.extra.get('wpBlocks', []) if b[4]]}
     # known-answer checks (only when the analysed tree is WordPress core)
-    if 'wp-includes/version.php' not in B.fidx:
+    if B.app_path('wp-includes/version.php') not in B.fidx:
         return
 
     def has_flow(src, sink_call, sink_fn):

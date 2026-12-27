@@ -55,8 +55,39 @@ class Build:
         self.version = opts.get('version') or ''
         self.include_aliases = {}
         self.include_fallback = []
+        self.application_roots = {}
+        self.base_profiles = {}
 
     # ---- helpers for framework modules
+    def app_path(self, rel, lang='php'):
+        """Application-local path -> path relative to the selected scan root."""
+        prefix = self.application_roots.get(lang, '')
+        return prefix + rel if rel else prefix.rstrip('/')
+
+    def local_path(self, rel, lang='php'):
+        """Scan-relative path -> application-local path, or None outside that application."""
+        prefix = self.application_roots.get(lang, '')
+        return rel[len(prefix):] if rel.startswith(prefix) else None
+
+    def app_root(self, lang='php'):
+        return os.path.join(self.root, self.application_roots.get(lang, ''))
+
+    def has_app_file(self, rel, lang='php'):
+        return self.app_path(rel, lang) in self.source_paths
+
+    def read_app(self, rel, lang='php'):
+        path = self.app_path(rel, lang)
+        if path not in self.source_paths:
+            raise FileNotFoundError('Application file was excluded or does not exist: ' + path)
+        return self.read(path)
+
+    def file_profile(self, rel, lang):
+        """Use base-language rules for retained files outside a detected application."""
+        local = self.local_path(rel, lang)
+        if local is None:
+            return self.base_profiles.get(lang, {}), rel
+        return self.profiles.get(lang, {}), local
+
     def add_entry(self, kind, label, handler, handler_text='', lvl='file', gate=-1, gate_text='', owner=-1, line=0, note='', method='', route=None):
         ri = -1
         if route is not None:
@@ -197,6 +228,18 @@ def source_files(root, opts):
     return all_files
 
 
+def rebase_include_values(profile, prefix):
+    """Rebase declared application-root values without changing fragments such as WPINC."""
+    if not prefix:
+        return
+    for kind, names in profile.get('include_root_values', {}).items():
+        values = profile.get('include_' + kind, {})
+        for name in names:
+            value = values.get(name)
+            if isinstance(value, str) and not re.match(r'^/|^[A-Za-z]:', value):
+                values[name] = prefix + value
+
+
 def run(root, opts):
     B = Build(root, opts)
     log = B.log
@@ -205,20 +248,37 @@ def run(root, opts):
     # ------------------------------------------------------------ files
     all_files = source_files(B.root, opts)
     B.all_files = all_files
+    B.source_paths = set(all_files)
 
     # ------------------------------------------------------------ frameworks and profiles
     chosen = [x for x in (opts.get('profiles') or []) if x and x != 'auto']
-    detected = PR.detect(B.root, profiles_all, all_files) if not chosen or opts.get('auto') else []
+    discovered = PR.discover(B.root, profiles_all, all_files, selected=chosen)
+    detected = list(discovered) if not chosen or opts.get('auto') else []
     names = chosen + [d for d in detected if d not in chosen]
     has_asp = any(f.lower().endswith(('.asp', '.asa')) for f in all_files)
     php_ext = set(profiles_all['php'].get('php_extensions', ['php']))
     langs = sorted({classify(f, php_ext, has_asp) for f in all_files} - {None, 'js', 'minjs'})
+    for lang in langs:
+        roots = {prefix for name in names if name in profiles_all
+                 and (profiles_all[name].get('detect') or name not in BASE_PROFILE.values())
+                 and PR.resolve(name, profiles_all).get('language') == lang
+                 for prefix in discovered.get(name, [''])}
+        if len(roots) > 1:
+            raise SystemExit('Multiple ' + LANG_NAMES.get(lang, lang) + ' application roots were found: ' +
+                             ', '.join(sorted(prefix.rstrip('/') or '.' for prefix in roots)) +
+                             '. Map each application directory separately, or exclude the others.')
+        B.application_roots[lang] = (next(iter(roots)) if roots else
+                                     PR.infer_language_root(B.root, profiles_all, all_files, lang))
+        if B.application_roots[lang]:
+            B.notes.append(LANG_NAMES.get(lang, lang) + ' application root: ' + B.application_roots[lang] +
+                           ' (file paths remain relative to the selected source folder).')
     merged = {}
     for lang in langs:
         base = BASE_PROFILE.get(lang)
         if not base or base not in profiles_all:
             continue
         p = PR.resolve(base, profiles_all)
+        B.base_profiles[lang] = json.loads(json.dumps(p))
         done = set()
         for n in names:
             if n in profiles_all and PR.resolve(n, profiles_all).get('language') == lang and n != base:
@@ -236,7 +296,9 @@ def run(root, opts):
             if x.get('language', lang) == lang:
                 p = PR.merge_into(p, x)
         merged[lang] = p
-    frameworks = [n for n in names if n in profiles_all and n not in BASE_PROFILE.values()]
+        rebase_include_values(p, B.application_roots.get(lang, ''))
+    frameworks = [n for n in names if n in profiles_all and n not in BASE_PROFILE.values()
+                  and PR.resolve(n, profiles_all).get('language') in langs]
     B.frameworks = frameworks
     B.profiles = merged
     log('languages:', ', '.join(LANG_NAMES.get(l, l) for l in langs) or 'none', '| frameworks:', ', '.join(frameworks) or 'none (generic)')
@@ -244,14 +306,24 @@ def run(root, opts):
         php_ext |= set(p.get('php_extensions', [])) if lang == 'php' else set()
 
     files, fidx = [], {}
-    sub_rules = []
-    for p in merged.values():
-        sub_rules += [(n, re.compile(rx)) for n, rx in p.get('subsystems', [])]
+    sub_rules = [(lang, [(n, re.compile(rx)) for n, rx in p.get('subsystems', [])])
+                 for lang, p in merged.items()]
     for rel in all_files:
         kind = classify(rel, php_ext, has_asp)
         if not kind:
             continue
-        sub = next((n for n, rx in sub_rules if rx.search(rel)), None) or subsystem_auto(rel)
+        sub = None
+        for lang, rules in sub_rules:
+            local = B.local_path(rel, lang)
+            if local is not None:
+                sub = next((n for n, rx in rules if rx.search(local)), None)
+                if sub:
+                    break
+        local = B.local_path(rel, kind)
+        if kind in ('js', 'minjs'):
+            prefixes = [prefix for prefix in B.application_roots.values() if rel.startswith(prefix)]
+            local = rel[len(max(prefixes, key=len)):] if prefixes else rel
+        sub = sub or subsystem_auto(rel if local is None else local)
         fidx[rel] = len(files)
         files.append([rel, sub, 0, kind])
 
@@ -467,11 +539,11 @@ def run(root, opts):
 
     # ------------------------------------------------------------ lanes (profile data)
     LANES, unresolved_steps = [], []
-    for p in merged.values():
+    for lang, p in merged.items():
         for title, desc, steps in p.get('lanes', []):
             row = []
             for label, anchor in steps:
-                row.append(_step(B, label, anchor, unresolved_steps))
+                row.append(_step(B, label, anchor, unresolved_steps, lang))
             LANES.append([title, desc, row])
 
     # ------------------------------------------------------------ output
@@ -541,7 +613,7 @@ def run(root, opts):
             'frameworks': frameworks, 'langs': langs, 'fn_diff': len(fn_diff), 'data': DATA if opts.get('return_data') else None}
 
 
-def _step(B, label, anchor, unresolved):
+def _step(B, label, anchor, unresolved, lang='php'):
     m = B.m
     if anchor.startswith('file:'):
         rel = anchor[5:]
@@ -549,6 +621,8 @@ def _step(B, label, anchor, unresolved):
         if ':' in rel:
             rel, line = rel.rsplit(':', 1)
             line = int(line)
+        rel = B.app_path(rel, lang)
+        anchor = 'file:' + rel + (':' + str(line) if ':' in anchor[5:] else '')
         if rel not in B.fidx:
             unresolved.append(anchor)
             return [label, anchor, -1, -1, 0]

@@ -753,6 +753,19 @@
   "$wp_sitemaps": "WP_Sitemaps",
   "$wp_rest_server": "WP_REST_Server"
  },
+ "include_root_values": {
+  "constants": [
+   "ABSPATH",
+   "WP_CONTENT_DIR",
+   "WP_PLUGIN_DIR",
+   "BLOCKS_PATH",
+   "AKISMET__PLUGIN_DIR"
+  ],
+  "functions": [
+   "get_template_directory",
+   "get_stylesheet_directory"
+  ]
+ },
  "include_constants": {
   "ABSPATH": "",
   "WPINC": "wp-includes",

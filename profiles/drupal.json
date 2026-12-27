@@ -235,6 +235,15 @@
       "(eventdispatcher|event_dispatcher|dispatcher)"
     ]
   },
+  "include_root_values": {
+    "constants": [
+      "DRUPAL_ROOT"
+    ],
+    "vars": [
+      "$app_root",
+      "$root"
+    ]
+  },
   "include_constants": {
     "DRUPAL_ROOT": ""
   },

@@ -99,6 +99,16 @@
     "$phpEx": "php",
     "$phpbb_admin_path": "adm/"
   },
+  "include_root_values": {
+    "constants": [
+      "PHPBB_ROOT_PATH",
+      "PHPBB_FILESYSTEM_ROOT"
+    ],
+    "vars": [
+      "$phpbb_root_path",
+      "$phpbb_admin_path"
+    ]
+  },
   "include_constants": {
     "PHPBB_ROOT_PATH": "",
     "PHPBB_FILESYSTEM_ROOT": ""

@@ -16,8 +16,8 @@ VIEWSET_ACTIONS = (('list', 'GET', ''), ('create', 'POST', ''), ('retrieve', 'GE
 
 
 def _default_perms(B):
-    for f in B.files:
-        if f[3] == 'py' and re.search(r'settings', f[0]):
+    for f in PY.files(B):
+        if re.search(r'settings', B.local_path(f[0], 'py')):
             s = B.read(f[0])
             mm = re.search(r"DEFAULT_PERMISSION_CLASSES['\"]\s*:\s*[\[(]([^\])]*)", s)
             if mm:
@@ -27,8 +27,9 @@ def _default_perms(B):
 
 def _class_access(B, ci, default_perm):
     m = B.m
-    txt = ' '.join(m.classes[c][10] and ' '.join(m.classes[c][10]) or '' for c in B.class_and_ancestors(ci))
-    bases = ' '.join([m.classes[c][5] for c in B.class_and_ancestors(ci)] + [' '.join(m.classes[c][6]) for c in B.class_and_ancestors(ci)])
+    ancestors = PY.class_and_ancestors(B, ci)
+    txt = ' '.join(m.classes[c][10] and ' '.join(m.classes[c][10]) or '' for c in ancestors)
+    bases = ' '.join([m.classes[c][5] for c in ancestors] + [' '.join(m.classes[c][6]) for c in ancestors])
     if 'permission_classes' not in txt and re.search(r'(APIView|ViewSet|GenericAPIView)', bases + ' ' + m.classes[ci][1]):
         txt += ' ' + default_perm
     return txt + ' ' + bases
@@ -71,14 +72,14 @@ def entries(B):
             out = []
             if kind == 'c':
                 for vb in CBV_METHODS:
-                    t = m.resolve_method(ci, vb)
+                    t = PY.resolve_method(B, ci, vb)
                     if t is not None and (vb != 'dispatch' or not out):
                         out.append((t, vb.upper() if vb != 'dispatch' else 'ANY', cls, wraps))
                 # ViewSet.as_view({'get': 'list'})
                 if expr.args and isinstance(expr.args[0], ast.Dict):
                     for k, v in zip(expr.args[0].keys, expr.args[0].values):
                         if isinstance(k, ast.Constant) and isinstance(v, ast.Constant):
-                            t = m.resolve_method(ci, v.value)
+                            t = PY.resolve_method(B, ci, v.value)
                             out.append((-1 if t is None else t, str(k.value).upper(), cls + '.' + v.value, wraps))
             return out or [(-1, 'ANY', cls, wraps)]
         name = PY_name(expr)
@@ -97,7 +98,7 @@ def entries(B):
         return m.file_ns.get(fi, '') + '.' + name
 
     def walk_urls(fi, prefix, depth=0):
-        if fi < 0 or (fi, prefix) in seen_files or depth > 12:
+        if not PY.file_in_scope(B, fi) or (fi, prefix) in seen_files or depth > 12:
             return
         seen_files.add((fi, prefix))
         rel = B.files[fi][0]
@@ -146,12 +147,14 @@ def entries(B):
             add(base, -1, 'ANY', name or '?', [], owner_fi=fi, line=line, kind='DRF viewset route')
             return
         for act, verb, suffix in VIEWSET_ACTIONS:
-            t = m.resolve_method(ci, act)
-            bases = ' '.join(m.classes[c][5] + ' ' + ' '.join(m.classes[c][6]) for c in B.class_and_ancestors(ci))
+            t = PY.resolve_method(B, ci, act)
+            bases = ' '.join(m.classes[c][5] + ' ' + ' '.join(m.classes[c][6]) for c in PY.class_and_ancestors(B, ci))
             provided = t is not None or ('ModelViewSet' in bases) or (act in ('list', 'retrieve') and 'ReadOnlyModelViewSet' in bases) or re.search(act.replace('partial_', '').capitalize() + 'ModelMixin', bases)
             if provided:
                 add(base + suffix, -1 if t is None else t, verb, name + '.' + act, [], owner_fi=fi, line=line, kind='DRF viewset route', cls=ci)
         for fid in m.METHODS_OF.get(ci, []):
+            if not PY.function_in_scope(B, fid):
+                continue
             for d in m.ATTRS[fid]:
                 mm = re.match(r'(?:\w+\.)?action\((.*)\)$', d.strip(), re.S)
                 if mm:
@@ -160,10 +163,10 @@ def entries(B):
                     meths = ', '.join(x.upper() for x in re.findall(r"['\"](\w+)['\"]", (re.search(r'methods\s*=\s*[\[(]([^\])]*)', mm.group(1)) or [None, "'get'"])[1]))
                     add(base + ('{pk}/' if detail else '') + (up.group(1) if up else m.F[fid][0]) + '/', fid, meths or 'GET', name + '.' + m.F[fid][0], [], owner_fi=fi, line=m.F[fid][2], kind='DRF viewset route')
 
-    roots = [B.fidx[f[0]] for f in B.files if f[3] == 'py' and re.search(r'(^|/)urls\.py$', f[0])]
+    roots = [B.fidx[f[0]] for f in PY.files(B) if re.search(r'(^|/)urls\.py$', B.local_path(f[0], 'py'))]
     root_conf = []
-    for f in B.files:
-        if f[3] == 'py' and 'settings' in f[0]:
+    for f in PY.files(B):
+        if 'settings' in B.local_path(f[0], 'py'):
             mm = re.search(r'''ROOT_URLCONF\s*=\s*['"]([\w.]+)['"]''', B.read(f[0]))
             if mm and PY.module_file(B, mm.group(1)) >= 0:
                 root_conf.append(PY.module_file(B, mm.group(1)))

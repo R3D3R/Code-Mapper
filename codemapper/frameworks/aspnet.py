@@ -11,7 +11,6 @@ Access comes from [Authorize] / [AllowAnonymous] on the method, class and parent
 RequireAuthorization() / AllowAnonymous() on minimal API endpoints. Global filters and fallback policies
 configured in Program.cs / Startup.cs are noted when found, not applied.
 """
-import os
 import re
 
 VERBS = {'httpget': 'GET', 'httppost': 'POST', 'httpput': 'PUT', 'httpdelete': 'DELETE', 'httppatch': 'PATCH', 'httphead': 'HEAD', 'httpoptions': 'OPTIONS', 'acceptverbs': 'ANY'}
@@ -64,10 +63,11 @@ def _join(a, b):
 
 def entries(B):
     m = B.m
-    srcs = {f[0]: None for f in B.files if f[3] == 'cs'}
+    srcs = {f[0]: B.local_path(f[0], 'cs') for f in B.files
+            if f[3] == 'cs' and B.local_path(f[0], 'cs') is not None}
     global_auth = ''
-    for rel in srcs:
-        if rel.endswith('.cs') and re.search(r'(^|/)(Program|Startup)\.cs$', rel):
+    for rel, local in srcs.items():
+        if local.endswith('.cs') and re.search(r'(^|/)(Program|Startup)\.cs$', local):
             s = B.read(rel)
             if re.search(r'FallbackPolicy\s*=|RequireAuthenticatedUser\(\)\s*\.Build\(\)|AuthorizeFilter\(|\.RequireAuthorization\(\)\s*;', s):
                 global_auth = rel
@@ -75,7 +75,8 @@ def entries(B):
     excl = re.compile(B.profiles['cs'].get('entry_exclude_regex') or r'$^')
     for ci, c in enumerate(m.classes):
         rel = B.files[c[2]][0]
-        if B.files[c[2]][3] != 'cs' or c[0] != 'class' or excl.search(rel) or 'abstract' in ' '.join(c[10] or []):
+        local = B.local_path(rel, 'cs')
+        if B.files[c[2]][3] != 'cs' or local is None or c[0] != 'class' or excl.search(local) or 'abstract' in ' '.join(c[10] or []):
             continue
         chain = [m.classes[x] for x in B.class_and_ancestors(ci)]
         base_names = ' '.join(x[1] + ' ' + x[5] for x in chain)
@@ -104,7 +105,7 @@ def entries(B):
                 mm = re.match(r'On(Get|Post|Put|Delete|Patch)(\w*?)(Async)?$', name)
                 if not mm:
                     continue
-                path = '/' + re.sub(r'\.cshtml\.cs$|\.cs$', '', rel.split('Pages/', 1)[-1])
+                path = '/' + re.sub(r'\.cshtml\.cs$|\.cs$', '', local.split('Pages/', 1)[-1])
                 path = re.sub(r'/Index$', '/', path)
                 view = rel[:-3] if rel.endswith('.cshtml.cs') else None
                 if view and view in B.fidx:
@@ -156,8 +157,8 @@ def entries(B):
                             route={'path': p, 'methods': ', '.join(dict.fromkeys(verbs)), 'controller': c[1], 'attrs': mattrs + cattrs})
                 n += 1
     # minimal APIs
-    for rel in srcs:
-        if not rel.endswith('.cs') or excl.search(rel):
+    for rel, local in srcs.items():
+        if not local.endswith('.cs') or excl.search(local):
             continue
         s = B.read(rel)
         if '.Map' not in s:
@@ -193,9 +194,12 @@ def entries(B):
             n += 1
     # Web Forms, handlers, web services
     for f in B.files:
-        if f[3] != 'cs' or f[0].endswith('.cs'):
+        local = B.local_path(f[0], 'cs')
+        if f[3] != 'cs' or local is None or f[0].endswith('.cs') or excl.search(local):
             continue
         fi = B.fidx[f[0]]
+        if fi not in m.top_of:
+            continue
         for kind, inherits, codebehind, page, _ in m.FACTS[m.top_of[fi]].get('view', []):
             if kind not in ('page', 'webhandler', 'webservice', 'servicehost', 'control', 'master') or not inherits:
                 continue
@@ -214,13 +218,14 @@ def entries(B):
                     handlers.append((fid, 'POST'))
             for fid, verb in handlers:
                 B.add_entry({'page': 'Web Forms page', 'webhandler': 'HTTP handler (.ashx)', 'webservice': 'ASMX web method', 'control': 'Web Forms control', 'master': 'Web Forms master page', 'servicehost': 'WCF service'}[kind],
-                            '/' + f[0] + ('' if kind != 'webservice' else '/' + m.F[fid][0]), fid, '', 'file', owner=m.top_of[fi], line=1, method=verb,
+                            '/' + local + ('' if kind != 'webservice' else '/' + m.F[fid][0]), fid, '', 'file', owner=m.top_of[fi], line=1, method=verb,
                             note='Requested directly by URL; access depends on web.config <authorization> rules and checks inside the handler.',
-                            route={'path': '/' + f[0], 'methods': verb, 'controller': m.classes[ci][1]})
+                            route={'path': '/' + local, 'methods': verb, 'controller': m.classes[ci][1]})
                 n += 1
     # WCF contracts
     for ci, c in enumerate(m.classes):
-        if c[0] == 'interface' and any(a.startswith('ServiceContract') for a in c[10] or []):
+        local = B.local_path(B.files[c[2]][0], 'cs')
+        if B.files[c[2]][3] == 'cs' and local is not None and not excl.search(local) and c[0] == 'interface' and any(a.startswith('ServiceContract') for a in c[10] or []):
             impls = [x for x, cc in enumerate(m.classes) if any(i.split('.')[-1] == c[1] for i in cc[6])]
             for fid in m.METHODS_OF.get(ci, []):
                 if any(a.startswith('OperationContract') for a in m.ATTRS[fid]):

@@ -23,6 +23,8 @@ def alias_constant_hooks(B):
     """Event names written as Class::CONST resolve to the constant's string, so both spellings link."""
     m = B.m
     for fid, fa in enumerate(m.FACTS):
+        if B.local_path(B.files[m.F[fid][1]][0]) is None:
+            continue
         rows = fa.get('hf')
         if not rows:
             continue
@@ -62,8 +64,8 @@ def subscribers(B, path_rx=None):
         gse = m.meth.get((ci, 'getsubscribedevents'))
         if gse is None:
             continue
-        rel = B.files[c[2]][0]
-        if path_rx and not re.search(path_rx, rel):
+        rel = B.local_path(B.files[c[2]][0])
+        if rel is None or (path_rx and not re.search(path_rx, rel)):
             continue
         body = m.body(gse)
         pairs = [(mm.group(1), mm.group(2), mm.start()) for mm in RX_EVT_ASSIGN.finditer(body)]
@@ -84,7 +86,8 @@ def load_services(B, pattern_rx=r'\.services\.ya?ml$|(^|/)services\.ya?ml$'):
     """service id -> class name from services YAML files."""
     out = {}
     for rel in B.all_files:
-        if not re.search(pattern_rx, rel) or '/tests/' in rel or rel.startswith('vendor/'):
+        local = B.local_path(rel)
+        if local is None or not re.search(pattern_rx, local) or '/tests/' in '/' + local or local.startswith('vendor/'):
             continue
         try:
             d = yamlish.load(os.path.join(B.root, rel)) or {}
