@@ -21,6 +21,7 @@ def entries(B):
         if not p:
             continue
         path_rx = re.compile(p['entry_path_regex']) if p.get('entry_path_regex') else None
+        path_prefix = getattr(B, 'entry_path_prefixes', {}).get(lang, '')
         excl = re.compile(p['entry_exclude_regex']) if p.get('entry_exclude_regex') else None
         exit_rx = re.compile(p['exit_guard_regex']) if p.get('exit_guard_regex') else None
         for fi, (rel, sub, n, kind) in enumerate(files):
@@ -29,7 +30,7 @@ def entries(B):
             if lang == 'asp' and rel.lower().endswith('.inc'):
                 continue
             if path_rx is not None:
-                if not path_rx.search(rel):
+                if not rel.startswith(path_prefix) or not path_rx.search(rel[len(path_prefix):]):
                     continue
             else:
                 if excl is not None and excl.search(rel):

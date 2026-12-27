@@ -25,6 +25,9 @@ paths relative to the analysed folder, so it can be shared and opened with any c
 Frameworks are detected automatically; mixed repositories (for example a Django back end with a
 JavaScript front end) are mapped together.
 
+Source folders are scanned recursively by default. No extra flag is needed to read their subfolders;
+excluded folders and built-in skips such as `.git/` and `node_modules/` are omitted.
+
 ## Quick start
 
 ```sh
@@ -32,10 +35,27 @@ python3 codemap.py path/to/source                      # writes <folder>-code-ma
 python3 codemap.py path/to/source -o map.html -n "My app" -V 2.4.1
 python3 codemap.py path/to/source -p drupal            # force a profile instead of detecting
 python3 codemap.py path/to/source -e tests -e "*/fixtures/*"   # leave paths out
+python3 codemap.py path/to/source -eF tests cache -ef config.php "*.min.js"
 python3 codemap.py --list-profiles
 ```
 
 Open the HTML file in a browser. It works offline and needs no server.
+
+The Code-Mapper folder and the source folder being analysed are separate. Run the commands above
+from the Code-Mapper folder, or use the full path to `codemap.py` from any working directory:
+
+```sh
+python3 /path/to/Code-Mapper/codemap.py /path/to/unpacked-release/source -o map.html
+```
+
+Choose the application's source root: for a Joomla release, that is the folder containing
+`index.php`, `administrator/`, `components/`, and `libraries/`. Some release folders wrap those
+files in a `source/` subfolder. Relative source and output arguments are resolved from your current
+working directory; profiles, extractors, and the viewer are loaded from the Code-Mapper installation.
+
+A Joomla installation nested below the selected folder is also recognised. File paths and exclusion
+patterns still start at the selected folder (for example, `source/cache` when scanning the wrapper).
+If the selected tree contains multiple Joomla installations, scan them separately or exclude the others.
 
 **Requirements:** Python 3.8 or later (standard library only). For PHP code, `php` 8.0 or later on the
 PATH with the tokenizer extension (enabled by default). Node.js is only needed to run the viewer tests.
@@ -48,12 +68,34 @@ PATH with the tokenizer extension (enabled by default). Node.js is only needed t
 | `--also-detect` | With `-p`, also add profiles that are detected. |
 | `-x FILE.json`, `--extra-profile FILE.json` | Merge your own profile on top (extra sinks, sanitisers, checks, include constants …). |
 | `-e PATH`, `--exclude PATH` | Leave out a path or glob, relative to the source folder (repeatable). |
+| `-eF FOLDER [FOLDER ...]`, `--exclude-folder` | Leave out matching folders and their contents. Accepts multiple paths or globs; repeatable. |
+| `-ef FILE [FILE ...]`, `--exclude-file` | Leave out matching files. Accepts multiple paths or globs; repeatable. |
 | `-o FILE.html` | Output file. |
 | `-n NAME`, `-V LABEL` | Project name and release label shown in the map (the release is read from the source where the framework allows). |
 | `-q` | Quiet. |
 
 The tool refuses to write a map if an absolute path of the machine it runs on would end up inside it,
 and tells you which source files contain it (use `-e` to leave them out).
+
+### Excluding folders and files
+
+The original `-e` accepts either folders or files, one path per flag. Repeat it for multiple exclusions:
+
+```sh
+python3 codemap.py path/to/source -e tests -e cache -e config.php
+```
+
+Use `-eF` for folders and `-ef` for files when you want to distinguish them. Each accepts several
+paths after one flag, and you can repeat or combine all three flags:
+
+```sh
+python3 codemap.py path/to/source -eF tests cache -eF "*/fixtures" -ef config.php "*.min.js"
+```
+
+Put the source folder before these multi-value flags. Paths and glob patterns are relative to that
+source folder, not the Code-Mapper folder. Quote globs so your shell passes them to Code-Mapper.
+The new flags also accept absolute paths inside the source folder; paths outside it are rejected.
+Folder exclusions skip the whole subtree; file exclusions never exclude a directory with the same name.
 
 ## The map
 

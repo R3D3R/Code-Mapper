@@ -9,7 +9,6 @@ Entry points:
   * plugin event listeners: getSubscribedEvents() maps and legacy on<Event> methods of plugin classes.
 Roles: the default user groups and root asset rules from installation/sql/mysql/base.sql.
 """
-import os
 import re
 
 GROUP_ORDER = ['Public', 'Guest', 'Registered', 'Author', 'Editor', 'Publisher', 'Manager', 'Administrator', 'Super Users']
@@ -18,10 +17,45 @@ APP = (('api/components/', 'API', 'token', 'API application: the request must au
        ('components/', 'Site', 'public', 'Site application: reachable by visitors; the task must check the user and token itself.'))
 
 
+def _prefix(B):
+    """Find one Joomla installation without changing the requested scan root."""
+    if not hasattr(B, '_joomla_prefix'):
+        markers = ('libraries/src/Version.php', 'administrator/manifests/files/joomla.xml',
+                   'libraries/src/MVC/Controller/BaseController.php')
+        roots = {rel[:-len(marker)] for rel in B.all_files for marker in markers
+                 if rel == marker or rel.endswith('/' + marker)}
+        if not roots:
+            # A focused scan may exclude libraries/ and administrator/. Canonical
+            # extension layouts still identify the application prefix; do not
+            # infer it from arbitrary filenames or from the name of the wrapper.
+            layouts = (
+                r'^(.*?)(?:(?:administrator|api)/)?components/com_[^/]+/src/Controller/[^/]+\.php$',
+                r'^(.*?)(?:administrator/)?modules/mod_[^/]+/src/Helper/[^/]+\.php$',
+                r'^(.*?)plugins/[^/]+/[^/]+/(?:src/(?:Extension|Subscriber)/.*\.php|[^/]+\.(?:php|xml))$',
+            )
+            roots = {match.group(1) for rel in B.all_files for pattern in layouts
+                     for match in [re.match(pattern, rel)] if match}
+        if len(roots) > 1:
+            raise SystemExit('Multiple Joomla application roots were found: ' +
+                             ', '.join(sorted(p.rstrip('/') or '.' for p in roots)) +
+                             '. Map each application directory separately, or exclude the others.')
+        B._joomla_prefix = next(iter(roots), '')
+    return B._joomla_prefix
+
+
+def _path(B, rel):
+    return _prefix(B) + rel
+
+
+def _local(B, rel):
+    prefix = _prefix(B)
+    return rel[len(prefix):] if rel.startswith(prefix) else ''
+
+
 def version(B):
-    p = os.path.join(B.root, 'libraries', 'src', 'Version.php')
-    if os.path.isfile(p):
-        s = open(p, encoding='utf-8', errors='replace').read()
+    p = _path(B, 'libraries/src/Version.php')
+    if p in B.all_files:
+        s = B.read(p)
         parts = [re.search(r'const\s+' + k + r'_VERSION\s*=\s*(\d+)', s) for k in ('MAJOR', 'MINOR', 'PATCH')]
         if all(parts):
             return '.'.join(x.group(1) for x in parts)
@@ -30,13 +64,28 @@ def version(B):
 
 def prepare(B):
     m = B.m
+    prefix = _prefix(B)
+    if prefix:
+        from ..core import subsystem_auto
+        B.entry_path_prefixes = getattr(B, 'entry_path_prefixes', {})
+        B.entry_path_prefixes['php'] = prefix
+        B.notes.append('Joomla application root: ' + prefix + ' (file paths remain relative to the selected source folder).')
+        consts = B.profiles['php'].get('include_constants', {})
+        for name, value in list(consts.items()):
+            if name.startswith('JPATH_') and isinstance(value, str) and not re.match(r'^/|^[A-Za-z]:', value):
+                consts[name] = prefix + value
+        sub_rules = [(name, re.compile(pattern)) for name, pattern in B.profiles['php'].get('subsystems', [])]
+        for row in B.files:
+            local = _local(B, row[0])
+            if local and row[3] in ('php', 'js', 'minjs'):
+                row[1] = next((name for name, pattern in sub_rules if pattern.search(local)), subsystem_auto(local))
     B.notes.append('Joomla: a controller task is any public method of the controller class or its parents except those declared on BaseController (display excepted), as BaseController builds its task map; the task is called as index.php?option=com_x&task=<controller>.<method>. API routes come from createCRUDRoutes() and new Route() in the web services plugins.')
     B.notes.append('Joomla: plugin events link $app->triggerEvent() / dispatcher ->dispatch() calls to plugin methods registered in getSubscribedEvents() or named on<Event> in classes extending CMSPlugin.')
     B.limits.append('Joomla: menu items, router rules, component access settings and per-item ACL in the database are not known statically; the access level shown is that of the application (site, administrator, API).')
     B.cap_guards.update({'authorise': 0, 'authorize': 0})
     # event listeners
     for ci, c in enumerate(m.classes):
-        rel = B.files[c[2]][0]
+        rel = _local(B, B.files[c[2]][0])
         if not rel.startswith(('plugins/', 'administrator/components/', 'components/', 'libraries/src/')):
             continue
         gse = m.meth.get((ci, 'getsubscribedevents'))
@@ -73,12 +122,12 @@ def _task_methods(B, ci, base_methods):
 def entries(B):
     m = B.m
     B.routes_declared.add('php')
-    base = m.class_index('BaseController', B.fidx.get('libraries/src/MVC/Controller/BaseController.php'))
+    base = m.class_index('BaseController', B.fidx.get(_path(B, 'libraries/src/MVC/Controller/BaseController.php')))
     base_methods = {m.F[f][0].lower() for f in m.METHODS_OF.get(base, [])} if base >= 0 else set()
     all_tasks = []
     ctrl_by_name = {}
     for ci, c in enumerate(m.classes):
-        rel = B.files[c[2]][0]
+        rel = _local(B, B.files[c[2]][0])
         if c[0] != 'class' or '/src/Controller/' not in rel or '/tests/' in rel:
             continue
         app = next((a for a in APP if rel.startswith(a[0])), None)
@@ -100,7 +149,7 @@ def entries(B):
             all_tasks.append(fid)
     # API routes
     for rel in B.all_files:
-        if not (rel.startswith('plugins/webservices/') and rel.endswith('.php')):
+        if not (_local(B, rel).startswith('plugins/webservices/') and rel.endswith('.php')):
             continue
         src = B.read(rel)
         owner = m.top_of.get(B.fidx.get(rel, -1), -1)
@@ -139,15 +188,17 @@ def entries(B):
     for h in list(m.HL):
         if h.lower().startswith('onajax'):
             for owner, cbid, cbtxt, line, pri, kind, dyn in m.HL[h]:
+                rel = _local(B, B.files[m.F[owner][1]][0])
+                if not rel:
+                    continue
                 if (h.lower(), cbid) in seen_ajax:
                     continue
                 seen_ajax.add((h.lower(), cbid))
-                rel = B.files[m.F[owner][1]][0]
                 grp = (re.match(r'plugins/([\w-]+)/([\w-]+)/', rel) or [None, '', ''])
                 B.add_entry('com_ajax plugin', 'index.php?option=com_ajax&plugin=' + (h[6:].lower() or '?') + '&group=' + (grp[1] if grp[0] else '?') + '&format=json', cbid, cbtxt, 'public',
                             owner=owner, line=line, note='com_ajax fires onAjax<Plugin> for site visitors (the plugin must be enabled); the method must check the user and token itself.')
     for ci, c in enumerate(m.classes):
-        rel = B.files[c[2]][0]
+        rel = _local(B, B.files[c[2]][0])
         mm = re.match(r'(administrator/)?modules/(mod_\w+)/src/Helper/', rel)
         if not mm:
             continue
@@ -161,8 +212,8 @@ def entries(B):
     if ex is not None:
         B.add_dispatch(ex, all_tasks, B.first_dyn_line(ex), 'runs the requested task method ($this->$doTask())')
     # roles from base.sql
-    sql = 'installation/sql/mysql/base.sql'
-    if sql in B.fidx or os.path.isfile(os.path.join(B.root, sql)):
+    sql = _path(B, 'installation/sql/mysql/base.sql')
+    if sql in B.all_files:
         s = B.read(sql)
         groups = {}
         gm = re.search(r"INSERT INTO `#__usergroups`[^;]*?VALUES(.*?);", s, re.S)
@@ -190,11 +241,11 @@ def entries(B):
 
 def after_flows(B):
     m = B.m
-    if 'libraries/src/Version.php' not in B.fidx:
+    if _path(B, 'libraries/src/Version.php') not in B.fidx:
         return
     roles = dict(B.roles)
     hc = [e for e in B.entries if e[0] == 'API route' and e[1].endswith('/v1/joomlaupdate/healthcheck')]
-    base = m.class_index('BaseController', B.fidx.get('libraries/src/MVC/Controller/BaseController.php'))
+    base = m.class_index('BaseController', B.fidx.get(_path(B, 'libraries/src/MVC/Controller/BaseController.php')))
     ex = m.resolve_method(base, 'execute') if base >= 0 else None
     save = next((e[3] for e in B.entries if e[0] == 'Administrator controller task' and e[1] == 'administrator/index.php?option=com_content&task=article.save'), -1)
     B.kat += [

@@ -147,27 +147,63 @@ def subsystem_auto(rel):
     return parts[0] + '/'
 
 
+def normalize_exclusions(root, values):
+    """Normalize typed exclusion paths/globs, requiring them to stay inside the source root."""
+    root = os.path.abspath(root)
+    patterns = []
+    for value in values:
+        if not value:
+            raise ValueError('exclusion path must not be empty')
+        pattern = value.replace('\\', '/')
+        if os.path.isabs(pattern):
+            pattern = os.path.relpath(pattern, root).replace(os.sep, '/')
+        pattern = posixpath.normpath(pattern)
+        if pattern == '..' or pattern.startswith('../') or re.match(r'^[A-Za-z]:/', pattern):
+            raise ValueError('exclusion must be inside the source folder: %r' % value)
+        patterns.append(pattern)
+    return patterns
+
+
+def source_files(root, opts):
+    """Walk source files with legacy, directory-only and file-only exclusion rules."""
+    root = os.path.abspath(root)
+    all_files = []
+    skip_rx = re.compile(r'(^|/)(\.git|\.svn|\.hg|node_modules|\.idea|\.vscode|__pycache__|\.venv|venv|env|bin/Debug|bin/Release|obj)(/|$)')
+    excl = [x.strip('/') for x in (opts.get('exclude') or [])]
+    folders = normalize_exclusions(root, opts.get('exclude_folders') or [])
+    files = normalize_exclusions(root, opts.get('exclude_files') or [])
+
+    def excluded(rel):
+        return any(fnmatch.fnmatch(rel, x) or rel == x or rel.startswith(x + '/') for x in excl)
+
+    def matches(rel, patterns):
+        return any(fnmatch.fnmatch(rel, pattern) for pattern in patterns)
+
+    if '.' in folders:
+        return all_files
+    for dp, dn, fn in os.walk(root):
+        kept_dirs = []
+        for d in sorted(dn):
+            rel = os.path.relpath(os.path.join(dp, d), root).replace(os.sep, '/')
+            if not skip_rx.search(rel + '/') and not excluded(rel) and not matches(rel, folders):
+                kept_dirs.append(d)
+        dn[:] = kept_dirs
+        for f in sorted(fn):
+            p = os.path.join(dp, f)
+            rel = os.path.relpath(p, root).replace(os.sep, '/')
+            if os.path.islink(p) or excluded(rel) or matches(rel, files):
+                continue
+            all_files.append(rel)
+    return all_files
+
+
 def run(root, opts):
     B = Build(root, opts)
     log = B.log
     profiles_all = PR.available()
 
     # ------------------------------------------------------------ files
-    all_files = []
-    skip_rx = re.compile(r'(^|/)(\.git|\.svn|\.hg|node_modules|\.idea|\.vscode|__pycache__|\.venv|venv|env|bin/Debug|bin/Release|obj)(/|$)')
-    excl = [x.strip('/') for x in (opts.get('exclude') or [])]
-
-    def excluded(rel):
-        return any(fnmatch.fnmatch(rel, x) or rel == x or rel.startswith(x + '/') for x in excl)
-    for dp, dn, fn in os.walk(B.root):
-        dn[:] = sorted(d for d in dn if not skip_rx.search(os.path.relpath(os.path.join(dp, d), B.root).replace(os.sep, '/') + '/')
-                       and not excluded(os.path.relpath(os.path.join(dp, d), B.root).replace(os.sep, '/')))
-        for f in sorted(fn):
-            p = os.path.join(dp, f)
-            rel = os.path.relpath(p, B.root).replace(os.sep, '/')
-            if os.path.islink(p) or excluded(rel):
-                continue
-            all_files.append(rel)
+    all_files = source_files(B.root, opts)
     B.all_files = all_files
 
     # ------------------------------------------------------------ frameworks and profiles
@@ -229,6 +265,7 @@ def run(root, opts):
         log('PHP: tokenizing', sum(1 for f in files if f[3] == 'php'), 'files')
         prof = dict(merged['php'])
         prof['php_extensions'] = sorted(php_ext)
+        prof['_source_files'] = [f[0] for f in files if f[3] == 'php']
         proc = subprocess.run(['php', '-d', 'memory_limit=4G', '-d', 'error_reporting=E_ALL&~E_DEPRECATED', PHP_EXTRACTOR, B.root],
                               input=json.dumps(prof), capture_output=True, text=True)
         if proc.returncode != 0:

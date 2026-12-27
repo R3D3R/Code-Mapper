@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -139,6 +140,11 @@ def main(argv):
     has_node = shutil.which('node') is not None
     out_dir = tempfile.mkdtemp(prefix='codemap-tests-')
     failed = 0
+    if len(argv) == 1:
+        print('== regression tests')
+        suite = unittest.defaultTestLoader.discover(HERE, pattern='test_*.py')
+        result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
+        failed += len(result.failures) + len(result.errors)
     for name in names:
         src = os.path.join(HERE, 'fixtures', name)
         needs_php = name in ('laravel_app', 'php_generic', 'wp_plugin')

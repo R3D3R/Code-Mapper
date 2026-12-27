@@ -105,11 +105,32 @@ function request_rule( string $recv, string $ln ): ?array {
 }
 
 $files = [];
-$it    = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $root, FilesystemIterator::SKIP_DOTS ) );
-foreach ( $it as $f ) {
-	$rel_f = substr( $f->getPathname(), strlen( $root ) + 1 );
-	if ( in_array( strtolower( $f->getExtension() ), EXTENSIONS, true ) && ! preg_match( '#' . SKIP_DIRS_RX . '#', $rel_f ) && $f->isFile() ) {
-		$files[] = $f->getPathname();
+
+// The mapper has already selected files and pruned excluded directories. Do not
+// walk the tree again or read files the user excluded. Standalone use keeps the
+// existing directory walk when no explicit selection was supplied.
+if ( array_key_exists( '_source_files', $P ) ) {
+	if ( ! is_array( $P['_source_files'] ) ) {
+		fwrite( STDERR, "_source_files must be an array of relative file paths\n" );
+		exit( 1 );
+	}
+	foreach ( $P['_source_files'] as $rel_f ) {
+		if ( ! is_string( $rel_f ) || '' === $rel_f || str_contains( $rel_f, "\0" ) || preg_match( '#(^[/\\\\]|^[A-Za-z]:|(^|[/\\\\])\.\.([/\\\\]|$))#', $rel_f ) ) {
+			fwrite( STDERR, "_source_files must contain paths inside the source root\n" );
+			exit( 1 );
+		}
+		$path = $root . '/' . $rel_f;
+		if ( in_array( strtolower( pathinfo( $path, PATHINFO_EXTENSION ) ), EXTENSIONS, true ) && ! preg_match( '#' . SKIP_DIRS_RX . '#', $rel_f ) && is_file( $path ) && ! is_link( $path ) ) {
+			$files[] = $path;
+		}
+	}
+} else {
+	$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $root, FilesystemIterator::SKIP_DOTS ) );
+	foreach ( $it as $f ) {
+		$rel_f = substr( $f->getPathname(), strlen( $root ) + 1 );
+		if ( in_array( strtolower( $f->getExtension() ), EXTENSIONS, true ) && ! preg_match( '#' . SKIP_DIRS_RX . '#', $rel_f ) && $f->isFile() ) {
+			$files[] = $f->getPathname();
+		}
 	}
 }
 sort( $files );

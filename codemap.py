@@ -20,7 +20,7 @@ from codemapper import core, profile  # noqa: E402
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog='codemap.py', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('source', nargs='?', help='folder with the code to map')
+    ap.add_argument('source', nargs='?', help='folder with the code to map (scanned recursively)')
     ap.add_argument('-p', '--profile', action='append', default=[], metavar='NAME',
                     help='framework profile to use (repeatable). Default: detected from the source. See --list-profiles.')
     ap.add_argument('--also-detect', action='store_true', help='with --profile, also add any profiles detected automatically')
@@ -31,6 +31,10 @@ def main(argv=None):
     ap.add_argument('-V', '--version-label', dest='version', help='release label (default: read from the source when the framework allows)')
     ap.add_argument('-e', '--exclude', action='append', default=[], metavar='PATH',
                     help='leave out a path or glob (repeatable), relative to the source folder, e.g. -e tests -e "*/fixtures/*"')
+    ap.add_argument('-eF', '--exclude-folder', action='extend', nargs='+', default=[], metavar='DIR',
+                    help='leave out folders and their contents (paths/globs; repeatable). Put the source folder first, e.g. source -eF tests vendor')
+    ap.add_argument('-ef', '--exclude-file', action='extend', nargs='+', default=[], metavar='FILE',
+                    help='leave out files only (paths/globs; repeatable), e.g. source -ef config.py "*.min.js"')
     ap.add_argument('-q', '--quiet', action='store_true')
     ap.add_argument('--list-profiles', action='store_true', help='list available profiles and exit')
     a = ap.parse_args(argv)
@@ -45,10 +49,16 @@ def main(argv=None):
     for p in a.profile:
         if p not in known:
             ap.error('unknown profile %r (see --list-profiles)' % p)
+    try:
+        excluded_folders = core.normalize_exclusions(a.source, a.exclude_folder)
+        excluded_files = core.normalize_exclusions(a.source, a.exclude_file)
+    except ValueError as e:
+        ap.error(str(e))
     t0 = time.time()
     log = (lambda *x: None) if a.quiet else (lambda *x: print('[codemap]', *x, file=sys.stderr))
     res = core.run(a.source, {'profiles': a.profile, 'auto': a.also_detect, 'extra_profiles': a.extra_profile, 'out': a.out,
-                              'name': a.name, 'version': a.version, 'log': log, 'exclude': a.exclude})
+                              'name': a.name, 'version': a.version, 'log': log, 'exclude': a.exclude,
+                              'exclude_folders': excluded_folders, 'exclude_files': excluded_files})
     if not a.quiet:
         print('languages :', ', '.join(core.LANG_NAMES.get(x, x) for x in res['langs']) or '-')
         print('frameworks:', ', '.join(res['frameworks']) or 'generic')
