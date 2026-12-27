@@ -6,6 +6,7 @@ from . import _pycommon as PY
 
 
 def _prefixes(B):
+    """Map blueprint variable names to their declared or registered URL prefixes."""
     out = {}
     for f in PY.files(B):
         src = B.read(f[0])

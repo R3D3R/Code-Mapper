@@ -13,14 +13,16 @@ import sys
 import threading
 
 FLOW_SKIP = {'Weak randomness', 'Weak hash', 'Session handling'}
-CAP_CAT, CAP_ALL, CAP_FN = 25, 160, 400
+CAP_CAT, CAP_ALL, CAP_FN = 25, 160, 400  # Reach caps per category/parameter, then output cap per reading function.
 
 
 def tdict(enc):
+    """Decode origin/sanitizer pairs into a map with immutable sanitizer sets."""
     return {o: frozenset(s) for o, s in enc}
 
 
 def merge(t, u):
+    """Keep only sanitizers present on every merged path from the same origin."""
     for o, s in u.items():
         t[o] = (t[o] & s) if o in t else s
 
@@ -31,7 +33,7 @@ class Flows:
         F = m.F
         self.FL = [m.FACTS[i].get('fl', []) for i in range(len(F))]
         self.RET = [tdict(m.FACTS[i].get('ret', [])) for i in range(len(F))]
-        self.CAIDX = []
+        self.CAIDX = []  # Per function: (call name, line, occurrence) -> argument index -> taint map.
         for i in range(len(F)):
             d = {}
             for name, line, k, args in m.FACTS[i].get('ca', []):
@@ -66,9 +68,10 @@ class Flows:
             for name, kind, line, *_ in m.FACTS[i].get('hf', []):
                 self.HF_AT[i][line].append(name)
         self.LANG = [m.lang(i) for i in range(len(F))]
-        self.RETB, self.INPROG, self.EXPM = {}, set(), {}
+        self.RETB, self.INPROG, self.EXPM = {}, set(), {}  # Return cache, active recursion, call-result cache.
         self.SINKS, self.SINK_ID = [], {}
-        self.REACH, self.RIN = {}, set()
+        # Reach records: (sanitizers, hops, nextFid, callLine, nextParam, flags); flag bits: 1=override, 2=hook.
+        self.REACH, self.RIN = {}, set()  # Parameter-to-sink summaries and their active recursion set.
         self.FLOWS = {}
 
     def callees(self, u, name):
@@ -76,6 +79,7 @@ class Flows:
         return self.CALLEE[u].get(n, [])
 
     def base_ret(self, v):
+        """Expand a callee's return origins, breaking recursive call cycles."""
         if v in self.RETB:
             return self.RETB[v]
         if v in self.INPROG:
@@ -87,6 +91,7 @@ class Flows:
         return r
 
     def expand_R(self, u, o):
+        """Substitute caller arguments into an encoded call-result origin."""
         key = (u, o)
         if key in self.EXPM:
             return self.EXPM[key]
@@ -133,6 +138,7 @@ class Flows:
 
     @staticmethod
     def better(a, b):
+        """Prefer non-override, less-sanitized, shorter witness paths."""
         return (a[5] & 1, len(a[0]), a[1]) < (b[5] & 1, len(b[0]), b[1])
 
     def add_reach(self, d, sid, val):
@@ -160,6 +166,7 @@ class Flows:
         return out
 
     def reach(self, u):
+        """Summarize which sinks each input parameter can reach."""
         if u in self.REACH:
             return self.REACH[u]
         if u in self.RIN:
@@ -236,6 +243,7 @@ class Flows:
                                     self.FLOWS[k] = val
 
     def run_threaded(self):
+        """Run recursive analysis on a larger worker stack, then package the results."""
         sys.setrecursionlimit(1000000)
         threading.stack_size(512 * 1024 * 1024)
         err = []
@@ -253,11 +261,12 @@ class Flows:
         self.package()
 
     def package(self):
+        """Cap reported flows and serialize their parameter-to-sink path witnesses."""
         self.SANS, self.SANS_ID = [], {}
         by_fn = collections.defaultdict(list)
         for (o, u, sid), val in self.FLOWS.items():
             by_fn[u].append((o, sid, val))
-        self.FLOW_OUT = []
+        self.FLOW_OUT = []  # [source, readerFid, sinkId, sanitizersId, nextFid, callLine, nextParam, hops, flags]
         self.dropped = 0
         for u, rows in by_fn.items():
             rows.sort(key=lambda r: (r[2][5] & 1, len(r[2][0]), r[2][1]))
@@ -268,11 +277,11 @@ class Flows:
         for r in self.FLOW_OUT:
             if r[4] >= 0:
                 need.add((r[4], r[6], r[2]))
-        self.PS = {}
+        self.PS = {}  # Path details keyed by function ID, then parameter index.
         stack = list(need)
         done = set()
         self._walk(stack, done)
-        self.PSUM = {}
+        self.PSUM = {}  # Compact parameter summaries for the viewer's function panels.
         for u, d in self.REACH.items():
             rows = []
             for p, sd in d.items():
@@ -288,6 +297,7 @@ class Flows:
         self._walk(stack, done)
 
     def _walk(self, stack, done):
+        """Collect cached parameter-to-sink steps needed by the viewer."""
         while stack:
             v, p, sid = stack.pop()
             if (v, p, sid) in done:

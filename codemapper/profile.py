@@ -24,6 +24,7 @@ def available():
 
 
 def merge_into(base, over):
+    """Apply profile overrides in place, preserving list order and deletion markers."""
     rep = set(over.get('_replace', []))
     for k, v in over.items():
         if k in ('_replace', 'extends', 'detect'):
@@ -47,6 +48,7 @@ def merge_into(base, over):
 
 
 def _clean(d):
+    """Drop null deletion markers when a profile introduces a new dictionary."""
     return {k: v for k, v in d.items() if v is not None}
 
 
@@ -64,6 +66,7 @@ def resolve(name, profiles, seen=None):
 
 
 def load_extra(path):
+    """Load a user-supplied profile overlay without applying inheritance."""
     with open(path, encoding='utf-8') as h:
         return json.load(h)
 

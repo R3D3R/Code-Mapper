@@ -23,10 +23,12 @@ _LANG_EXTENSIONS = {
     'cs': ('.cs', '.cshtml', '.razor', '.aspx', '.ascx', '.master', '.asmx', '.ashx', '.asax', '.svc'),
     'asp': ('.asp', '.asa'),
 }
+# Keep these semantic directories inside the application when removing outer wrappers.
 _APP_DIRS = {'src', 'app', 'lib', 'libraries', 'include', 'includes', 'inc', 'controller', 'controllers',
              'action', 'actions', 'handler', 'handlers', 'endpoint', 'endpoints', 'presenter', 'presenters',
              'view', 'views', 'route', 'routes', 'api', 'pages', 'hubs', 'http', 'model', 'models',
              'public', 'wwwroot'}
+# Each pattern's first capture is the application prefix when canonical markers are missing.
 _LAYOUTS = {
     'aspnet': (r'^(.*?)[^/]+\.csproj$', r'^(.*?)(?:Program|Startup)\.cs$'),
     'joomla': (
@@ -47,15 +49,17 @@ def _parent(path):
 
 
 class _Index:
+    """Cache retained path suffixes and bounded content reads for root detection."""
+
     def __init__(self, root, files):
         self.root = root
         self.files = sorted(set(files))
         self.file_set = set(self.files)
-        self.paths = set(self.files)
+        self.paths = set(self.files)  # Files plus their implied parent directories.
         for path in self.files:
             parts = path.split('/')
             self.paths.update('/'.join(parts[:n]) for n in range(1, len(parts)))
-        self.suffixes = collections.defaultdict(set)
+        self.suffixes = collections.defaultdict(set)  # Marker path -> candidate application prefixes.
         for path in self.paths:
             parts = path.split('/')
             for n in range(len(parts)):
@@ -85,6 +89,7 @@ class _Index:
         return matches
 
     def read(self, rel):
+        """Cache up to 200,000 characters per file for content-based detectors."""
         if rel not in self.content:
             try:
                 with open(os.path.join(self.root, rel), encoding='utf-8', errors='replace') as h:
@@ -109,6 +114,7 @@ class _Index:
 
 
 def _content_prefix(name, rel, default, index):
+    """Translate a content match into its enclosing application or package root."""
     if name in ('flask', 'fastapi', 'django'):
         return index.python_root(rel)
     if name == 'wordpress':
@@ -158,11 +164,13 @@ def _select(candidates):
 
 
 def discover(root, profiles, file_list, selected=()):
+    """Rank retained detector evidence and return profile names with candidate roots."""
     index = _Index(root, file_list)
     selected = set(selected)
     found = {}
     for name, profile in profiles.items():
         rules = profile.get('detect') or {}
+        # Canonical markers score >=10; lower ranks represent content and layout hints.
         candidates = {}
 
         def add(prefix, strength):

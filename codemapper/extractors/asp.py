@@ -84,6 +84,8 @@ def lex_line(s):
 
 
 class Prof:
+    """Case-insensitive lookup tables for VBScript profile rules."""
+
     def __init__(self, P):
         lo = lambda xs: {x.lower() for x in xs}
         self.sinks = {k.lower(): v for k, v in (P.get('sinks') or {}).items() if v}
@@ -101,13 +103,15 @@ class Prof:
 
 
 class Walker:
+    """Collect facts and taint for one procedure or top-level code block."""
+
     def __init__(self, pr, params, known):
         self.pr = pr
         self.known = known       # lower-case names of Subs / Functions in the project
         self.f = {}
-        self.env = {}
-        self.ret = {}
-        self.occ = {}
+        self.env = {}            # variable -> {taint origin: applied sanitisers}
+        self.ret = {}            # origins returned by assigning to the function name
+        self.occ = {}            # (call name, line) -> occurrence number
         self.objs = {}           # variable -> ProgID from CreateObject
         self.fname = ''
         for i, p in enumerate(params):
@@ -118,6 +122,7 @@ class Walker:
 
     @staticmethod
     def merge(t, u):
+        """Keep only sanitisers common to every merged path for an origin."""
         for o, s in u.items():
             t[o] = [x for x in t[o] if x in s] if o in t else list(s)
 
@@ -136,6 +141,7 @@ class Walker:
             self.add('fl', [cat, name, line, row, extra])
 
     def callsite(self, name, line, targs):
+        """Record argument taint and return a distinct origin for this call result."""
         k = self.occ[(name, line)] = self.occ.get((name, line), 0) + 1
         row = [[i, self.enc(t)] for i, t in targs if self.enc(t)]
         if row:
@@ -169,6 +175,7 @@ class Walker:
         return len(toks)
 
     def tx(self, toks, a, b, line):
+        """Propagate taint through tokens [a, b), recording calls along the way."""
         t = {}
         lit = ''
         i = a
@@ -436,6 +443,7 @@ def logical_lines(code, base_line):
 
 
 def extract_file(rel, src, pr, known):
+    """Build one fact record from interleaved markup and server-side blocks."""
     rec = {'p': rel, 'n': src.count('\n') + 1, 'lang': 'asp', 'ns': '', 'use': {}, 'cl': [], 'fn': []}
     top = Walker(pr, [], known)
     stack = []    # [(kind, name, walker, start line, class)]
@@ -510,6 +518,7 @@ def extract_file(rel, src, pr, known):
 
 
 def extract(root, rels, P):
+    """Read selected files and collect procedure names before analysing bare calls."""
     pr = Prof(P)
     srcs = {}
     for rel in rels:

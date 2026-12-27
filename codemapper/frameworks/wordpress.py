@@ -35,6 +35,7 @@ def prepare(B):
 
 
 def _class_props(B, ci, cache, seen=None):
+    """Cache inherited namespace, route-base and constant values for REST templates."""
     seen = seen or set()
     if ci in cache:
         return cache[ci]
@@ -56,6 +57,7 @@ def _class_props(B, ci, cache, seen=None):
 
 
 def eval_route(expr, props):
+    """Expand supported literal REST route expressions, preserving unresolved placeholders."""
     e = expr.strip()
     if e.startswith('sprintf(') and e.endswith(')'):
         args = split_top(e[8:-1], ',')
@@ -89,6 +91,7 @@ def eval_route(expr, props):
 
 
 def _core_rest_objects(B, rel, fn_name, default_ctrl):
+    """Read built-in post-type or taxonomy registrations exposed through REST."""
     rel = B.app_path(rel)
     if rel not in B.fidx:
         return []
@@ -126,6 +129,7 @@ def _core_rest_objects(B, rel, fn_name, default_ctrl):
 
 
 def _schema_rows(B, fid):
+    """Extract REST schema fields for the viewer without evaluating PHP."""
     if fid < 0:
         return []
     src = B.m.body(fid)
@@ -159,6 +163,7 @@ def _schema_rows(B, fid):
 
 
 def _runs_parent(m, ci, mname):
+    """Check whether an override still invokes the inherited registration method."""
     own = m.meth.get((ci, mname.lower()))
     if own is None:
         return True

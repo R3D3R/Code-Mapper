@@ -99,6 +99,7 @@ h2{font-size:16px;margin:22px 0 8px}
 const D = JSON.parse(document.getElementById('data').textContent);
 const REFCFG = D.ref || null, TX = Object.assign({}, D.texts || {});
 const T = (k, d) => TX[k] || d;
+// Render string children as text nodes to keep source snippets literal.
 function h(tag, attrs, ...kids){
   const e = document.createElement(tag);
   if (attrs) for (const k in attrs){ const v = attrs[k];
@@ -111,8 +112,11 @@ function h(tag, attrs, ...kids){
   return e;
 }
 const fmt = n => Number(n).toLocaleString('en-GB');
+// Numeric IDs index shared tables; -1 means absent or unresolved.
 const FILES = D.files, F = D.F, CL = D.classes, HK = D.hooks;
+// FILES: [path, subsystem, lines, language]; F: [name, file ID, start, end, class ID, docs, since].
 const FIDX = new Map(FILES.map((f, i) => [f[0], i]));
+// Graph adjacency lists alternate target function IDs and source line numbers.
 const pairs = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i], a[i + 1]]); return o; };
 const isTop = id => F[id][0] === '(top-level)';
 function fnName(id){ const f = F[id]; if (!f) return '?'; if (isTop(id)) return FILES[f[1]][0] + ' (top-level code)'; return (f[4] >= 0 ? CL[f[4]][1] + '::' : '') + f[0] + '()'; }
@@ -140,6 +144,7 @@ function badges(id){ const out = []; if (sinceNew(id)) out.push(h('span', {class
   return out; }
 
 /* ---------------- derived indexes (lazy) ---------------- */
+// Cache reverse lookups only when a panel or graph search first needs them.
 let _callers, _firesOf, _regOn, _roles, _methByName, _ambByName, _hookIdx, _fnByFile;
 function CALLERS(){ if (_callers) return _callers; _callers = new Map(); const add = (v, u, l, k) => { if (!_callers.has(v)) _callers.set(v, []); _callers.get(v).push([u, l, k]); };
   F.forEach((_, u) => { pairs(D.C[u]).forEach(([v, l]) => add(v, u, l, 'call')); pairs(D.Q[u]).forEach(([v, l]) => add(v, u, l, 'probable')); pairs(D.R[u]).forEach(([v, l]) => add(v, u, l, 'ref')); pairs(D.O[u]).forEach(([v, l]) => add(v, u, l, 'override')); pairs(D.I[u]).forEach(([v, l]) => add(v, u, l, 'include')); pairs(D.IG[u]).forEach(([v, l]) => add(v, u, l, 'incguess')); pairs(D.X[u]).forEach(([v, l]) => add(v, u, l, 'dispatch')); });
@@ -172,6 +177,7 @@ function incGuards(fid){ /* guards in the top-level code of fid and of every fil
   const seen = new Set([fid]), q = [fid], out = [];
   while (q.length){ const u = q.shift(); if (isTop(u)) D.G[u].forEach(([g, a, l]) => out.push([u, g, a, l])); pairs(D.I[u]).concat(pairs(D.IG[u])).forEach(([v]) => { if (!seen.has(v)){ seen.add(v); q.push(v); } }); }
   _incGuards.set(fid, out); return out; }
+// Keep every registration: one handler can have different gates on different routes.
 function GATES(){ if (_gates) return _gates; _gates = new Map(); const add = (id, g) => { if (id < 0) return; if (!_gates.has(id)) _gates.set(id, []); _gates.get(id).push(g); };
   EN.forEach((e, ei) => { const g = {k: e[0], t: (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], lvl: e[5], perm: e[6], permText: e[7], note: e[10], ri: e[11] >= 0 ? e[11] : undefined, ei};
     if (e[0] === 'Entry file' && e[5] === 'file'){ const ig = incGuards(e[3]); g.inc = ig;
@@ -206,6 +212,7 @@ function gateBox(nodes){ /* nodes: [[id, edge-to-next text]], entry first */
   return box; }
 
 /* ---------------- graph search ---------------- */
+// Emit enabled outgoing edge types through one interface used by all path searches.
 function forward(u, o, emit){
   pairs(D.C[u]).forEach(([v, l]) => emit(v, 'calls (line ' + l + ')', 'call'));
   if (o.probable) pairs(D.Q[u]).forEach(([v, l]) => emit(v, 'probably calls (line ' + l + ')', 'probable'));
@@ -224,6 +231,7 @@ function reverse(v, o, emit){
 }
 /* Weighted shortest paths: direct calls are preferred over guesses and broad hook hops. */
 const WEIGHT = {call: 1, include: 1, incguess: 2, probable: 2, ref: 2, dispatch: 2, override: 4, hook: 4, ambiguous: 6};
+// Dijkstra search; par maps each reached node to [predecessor ID, edge description].
 function search(start, dir, o, maxCost, stopAt){
   const dist = new Map([[start, 0]]), par = new Map([[start, null]]), heap = [[0, start]];
   const push = x => { heap.push(x); let i = heap.length - 1; while (i > 0){ const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
@@ -232,6 +240,7 @@ function search(start, dir, o, maxCost, stopAt){
   while (heap.length){ const [d, u] = pop(); if (d > dist.get(u)) continue; if (u === stopAt) break;
     (dir === 'f' ? forward : reverse)(u, o, (v, why, kind) => { if (o.block && o.block.has(v)) return; const nd = d + WEIGHT[kind]; if (nd <= maxCost && (!dist.has(v) || nd < dist.get(v))){ dist.set(v, nd); par.set(v, [u, why]); push([nd, v]); } }); }
   par.dist = dist; return par; }
+// Follow predecessors from the end node; callers choose the display direction.
 function pathTo(par, node){ const p = []; let cur = node; while (cur !== undefined && cur !== null){ const e = par.get(cur); p.push([cur, e ? e[1] : null]); cur = e ? e[0] : null; } return p; }
 function renderPath(nodes){ const box = h('div', {class:'path'});
   nodes.forEach(([id, why], i) => { if (i) box.append(h('span', {class:'via'}, '→ ' + (nodes[i - 1][1] || '') + ' →')); box.append(fnLink(id), ...badges(id)); });
@@ -246,6 +255,7 @@ Object.entries(D.totals).forEach(([k, v]) => document.getElementById('stats').ap
 
 /* ---------------- drawer ---------------- */
 const drawer = document.getElementById('drawer'), dbody = document.getElementById('dbody'), dtitle = document.getElementById('dtitle');
+// Drawer history stores callbacks that rebuild earlier detail panels.
 let hist = [];
 function show(title, nodes, fn){ hist.push(fn); dtitle.textContent = title; dbody.replaceChildren(...nodes.filter(Boolean)); dbody.scrollTop = 0; drawer.classList.add('open'); drawer.setAttribute('aria-hidden', 'false'); }
 document.getElementById('dclose').onclick = () => { drawer.classList.remove('open'); drawer.setAttribute('aria-hidden', 'true'); hist = []; setLink(TAB); };
@@ -418,6 +428,7 @@ function FLOWSBY(){ if (!_flowsBy){ _flowsBy = new Map(); D.flows.forEach((r, i)
 function byFid(arr, key){ const m = new Map(); arr.forEach(r => { const k = r[key]; if (!m.has(k)) m.set(k, []); m.get(k).push(r); }); return m; }
 let _outBy, _sqlBy, _storeBy;
 const OUTBY = () => _outBy || (_outBy = byFid(D.outx, 0)), SQLBY = () => _sqlBy || (_sqlBy = byFid(D.sqlx, 0)), STOREBY = () => _storeBy || (_storeBy = byFid(D.store, 2));
+// Follow parameter-summary witnesses for one sink; cap traversal to contain cycles.
 function chainFrom(start, v, l, p, sid){
   const steps = [[start, null]]; let guard = 0;
   while (v >= 0 && guard++ < 50){
@@ -633,6 +644,7 @@ function clientSide(){
 let LINK = '', TAB = 'flows';
 function setLink(s){ LINK = s; try { history.replaceState(null, '', '#' + s); } catch (e) {} }
 let _dupKey;
+// Deep links use names and paths, with a line suffix only for duplicate definitions.
 function fnKey(id){ const base = i => (isTop(i) ? '(top)' : fnName(i).replace(/\(\)$/, '')) + '@' + FILES[F[i][1]][0];
   if (!_dupKey){ _dupKey = new Map(); F.forEach((_, i) => { const b = base(i); _dupKey.set(b, (_dupKey.get(b) || 0) + 1); }); }
   const b = base(id); return _dupKey.get(b) > 1 ? b + ':' + F[id][2] : b; }
@@ -717,6 +729,7 @@ R.entry = () => {
         h('td', null, e[6] >= 0 ? fnLink(e[6]) : e[7] ? h('code', null, e[7]) : ''), h('td', null, e[8] >= 0 ? locOf(e[8], e[9]) : '')); }, 'Filter by name, path, method, handler…', 1500)); });
 };
 
+// depth is the maximum weighted path cost, not a hop count.
 const CONN = {from: null, to: null, o: {hooks: true, probable: true, overrides: true, refs: true, includes: true, dispatch: true, ambiguous: false}, depth: 40};
 let FNINDEX = null;
 function fnIndex(){ if (!FNINDEX) FNINDEX = F.map((f, i) => [fnName(i).toLowerCase(), i]); return FNINDEX; }

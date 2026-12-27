@@ -6,7 +6,7 @@ from . import _pycommon as PY
 
 
 def entries(B):
-    pre, deps = {}, {}
+    pre, deps = {}, {}  # Router variable -> URL prefix / dependency expression.
     for f in PY.files(B):
         src = B.read(f[0])
         for mm in re.finditer(r'''(\w+)\s*=\s*(?:\w+\.)?(?:APIRouter|FastAPI|Starlette)\(([^)]*(?:\([^)]*\)[^)]*)*)\)''', src):

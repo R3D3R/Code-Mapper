@@ -17,6 +17,7 @@ VERBS = {'httpget': 'GET', 'httppost': 'POST', 'httpput': 'PUT', 'httpdelete': '
 
 
 def _attrs_of(B, ci):
+    """Collect attributes from the class and its ancestors."""
     m = B.m
     out = []
     for c in B.class_and_ancestors(ci):
@@ -25,6 +26,7 @@ def _attrs_of(B, ci):
 
 
 def _access(method_attrs, class_attrs, global_auth):
+    """Infer the access level from action, class and fallback authorization hints."""
     all_m = ' '.join(method_attrs)
     all_c = ' '.join(class_attrs)
     if re.search(r'\bAllowAnonymous\b', all_m) or (re.search(r'\bAllowAnonymous\b', all_c) and not re.search(r'\bAuthorize\b', all_m)):
@@ -39,6 +41,7 @@ def _access(method_attrs, class_attrs, global_auth):
 
 
 def _csrf(method_attrs, class_attrs):
+    """Summarize explicit anti-forgery attributes for the entry note."""
     t = ' '.join(method_attrs + class_attrs)
     if re.search(r'IgnoreAntiforgeryToken', t):
         return ' Anti-forgery validation switched off ([IgnoreAntiforgeryToken]).'
@@ -53,6 +56,7 @@ def _tmpl(attr):
 
 
 def _join(a, b):
+    """Combine route templates, honoring absolute action-level overrides."""
     if b is not None and b.startswith('~/'):
         return '/' + b[2:]
     if b is not None and b.startswith('/'):
@@ -63,6 +67,7 @@ def _join(a, b):
 
 def entries(B):
     m = B.m
+    # Keep file references scan-relative and derive URLs from application-local paths.
     srcs = {f[0]: B.local_path(f[0], 'cs') for f in B.files
             if f[3] == 'cs' and B.local_path(f[0], 'cs') is not None}
     global_auth = ''

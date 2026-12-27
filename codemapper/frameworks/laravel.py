@@ -13,6 +13,7 @@ import re
 from . import _phpcommon as PC
 
 VERBS = ('get', 'post', 'put', 'patch', 'delete', 'options', 'any', 'match', 'view', 'redirect', 'resource', 'apiResource', 'resources', 'apiResources', 'singleton')
+# Resource action rows: controller method, HTTP verbs, URL suffix.
 RESOURCE = (('index', 'GET', ''), ('create', 'GET', '/create'), ('store', 'POST', ''), ('show', 'GET', '/{id}'), ('edit', 'GET', '/{id}/edit'), ('update', 'PUT, PATCH', '/{id}'), ('destroy', 'DELETE', '/{id}'))
 
 
@@ -27,6 +28,7 @@ def _lit(t):
 
 
 def _mw(text):
+    """Read middleware names from chained calls and route-group arrays."""
     out = []
     for mm in re.finditer(r"""middleware\(\s*(\[[^\]]*\]|['"][^'"]+['"])""", text):
         out += re.findall(r"""['"]([^'"]+)['"]""", mm.group(1))
@@ -36,6 +38,7 @@ def _mw(text):
 
 
 def _level(mws):
+    """Classify named middleware; unknown middleware leaves access unconfirmed."""
     if any(re.match(r'(can|role|permission|ability|abilities|admin|password\.confirm)\b', x) for x in mws):
         return 'perm'
     if any(re.match(r'auth(\.basic|:|$)|verified|sanctum|passport|jwt', x) for x in mws):

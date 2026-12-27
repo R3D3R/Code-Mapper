@@ -13,6 +13,7 @@ SQL_CLAUSE = re.compile(r'\b(ORDER\s+BY|GROUP\s+BY|LIMIT|OFFSET|IN\s*\()\s*[`\'"
 
 
 def module_name(rel):
+    """Convert a source-relative filename to its dotted module or package name."""
     p = rel[:-3] if rel.endswith('.py') else rel.rsplit('.', 1)[0]
     parts = p.split('/')
     if parts[-1] == '__init__':
@@ -56,6 +57,8 @@ def lit(node):
 
 
 class Ctx:
+    """File-level imports, declarations and compiled profile rules."""
+
     def __init__(self, P, rel, src, tree):
         self.P = P
         self.rel = rel
@@ -134,10 +137,10 @@ class FnWalker:
     def __init__(self, cx, params, class_name=None, bound=None):
         self.cx = cx
         self.f = {}
-        self.env = {}
-        self.depth = 0
-        self.occ = {}
-        self.ret = {}
+        self.env = {}            # variable/property -> {origin: applied sanitisers}
+        self.depth = 0           # control-flow nesting; assignments merge inside it
+        self.occ = {}            # (call name, line) -> occurrence number
+        self.ret = {}            # taint merged from return expressions
         self.class_name = class_name
         for i, p in enumerate(params):
             self.env[p] = {'P|' + str(i): []}
@@ -150,6 +153,7 @@ class FnWalker:
     # ---------------------------------------------------------------- taint helpers
     @staticmethod
     def merge(t, u):
+        """Keep only sanitisers common to every merged path for an origin."""
         for o, s in u.items():
             t[o] = [x for x in t[o] if x in s] if o in t else list(s)
 
@@ -174,6 +178,7 @@ class FnWalker:
             self.add('fl', [cat, name, line, row, extra])
 
     def callsite(self, name, line, targs):
+        """Record argument taint and identify the call result for later linking."""
         k = self.occ[(name, line)] = self.occ.get((name, line), 0) + 1
         row = [[i, self.enc(t)] for i, t in targs if self.enc(t)]
         if row:
@@ -192,6 +197,7 @@ class FnWalker:
         return None
 
     def tx(self, node):
+        """Return expression taint while collecting nested calls, sources and sinks."""
         cx = self.cx
         if node is None:
             return {}
@@ -444,6 +450,7 @@ class FnWalker:
         return {self.callsite(canon if canon.split('.')[0] != raw.split('.')[0] or '.' in raw else raw, line, targs): []}
 
     def recv_shape(self, recv):
+        """Encode a method receiver for the model's later type-resolution pass."""
         if isinstance(recv, ast.Name):
             return ['v', recv.id]
         if isinstance(recv, ast.Attribute) and isinstance(recv.value, ast.Name) and recv.value.id == 'self':
@@ -463,6 +470,7 @@ class FnWalker:
 
     # ---------------------------------------------------------------- statements
     def bind(self, target, t, weak):
+        """Assign taint; weak writes retain possible earlier values."""
         if isinstance(target, ast.Name):
             if weak and target.id in self.env:
                 self.merge(self.env[target.id], t)
@@ -601,6 +609,7 @@ def decorator_text(d, src):
 
 
 def extract_file(rel, src, P):
+    """Parse one file into declarations and function-level facts, or a parse error."""
     try:
         tree = ast.parse(src, filename=rel)
     except (SyntaxError, ValueError) as e:

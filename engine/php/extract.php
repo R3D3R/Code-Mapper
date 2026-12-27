@@ -412,23 +412,24 @@ function out_context( string $s ): string {
 }
 
 final class Flow {
-	public array $env = [];
+	public array $env = [];  // variable/property => [taint origin => applied sanitisers]
 	public array $fl = [];   // [category, name, line, [[argIdx, taint]], extra]
 	public array $ca = [];   // [name, line, n, [[argIdx, taint]]]
 	public array $o = [];    // unescaped output: [line, context, [labels], text]
-	public array $ret = [];
+	public array $ret = [];  // taint merged from return expressions
 	public array $st = [];   // store: [kind, key, line, op]
 	public array $lc = [];   // loose comparisons on token-like values: [line, text]
 	public array $src = [];  // request reads found by the data-flow walk (property-style sources)
-	private array $seen = [];
-	private array $occ = [];
-	private int $depth = 0;
-	public array $skip = [];
+	private array $seen = [];  // token indices whose facts were already recorded
+	private array $occ = [];   // call name/line => occurrence number
+	private int $depth = 0;    // nested blocks require conservative assignment merging
+	public array $skip = [];   // declaration start => end token; omit from top-level flow
 	public array $bound = [];  // parameter name => request-binding attribute
 
 	public function __construct( private array $S, private array $M, private array $closeAfter, private array $htmlBefore ) {}
 
 	public static function merge( array &$t, array $u ): void {
+		// A sanitiser is guaranteed only when every merged path applied it.
 		foreach ( $u as $o => $s ) {
 			$t[ $o ] = isset( $t[ $o ] ) ? array_values( array_intersect( $t[ $o ], $s ) ) : $s;
 		}
@@ -706,6 +707,7 @@ final class Flow {
 	}
 
 	private function callsite( string $name, int $line, array $ta ): string {
+		// Return origins distinguish repeated calls on the same source line.
 		$k   = ( $this->occ[ $name . '|' . $line ] = ( $this->occ[ $name . '|' . $line ] ?? 0 ) + 1 );
 		$row = [];
 		foreach ( $ta as $idx => $t ) {
@@ -973,6 +975,7 @@ final class Flow {
 	}
 
 	private function assignTarget( int $i, int $b ): ?array {
+		// Return [environment key, weak write, RHS start] for an assignment target.
 		$S = $this->S;
 		if ( $i > 0 && ( $S[ $i - 1 ]->is( [ T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON ] ) || '$' === $S[ $i - 1 ]->text ) ) {
 			return null;
@@ -1131,7 +1134,7 @@ foreach ( $files as $path ) {
 		$out[] = [ 'p' => $rel, 'err' => $e->getMessage() ];
 		continue;
 	}
-	$S          = [];
+	$S          = [];  // significant tokens; source line numbers are retained
 	$closeAfter = [];  // S index after which a PHP close tag ends the statement
 	$htmlBefore = [];  // S index => inline HTML seen just before it (tail of the running buffer)
 	$hbuf       = '';
@@ -1197,7 +1200,7 @@ foreach ( $files as $path ) {
 		return [ '', '', [], '', '', [] ];
 	};
 	$N       = count( $S );
-	$M       = [];
+	$M       = [];     // paired opening/closing token indices
 	$stk     = [];
 	foreach ( $S as $k => $u ) {
 		if ( is_open( $u ) ) {
@@ -1208,7 +1211,7 @@ foreach ( $files as $path ) {
 			$M[ $k ] = $o;
 		}
 	}
-	$clsRange = [];
+	$clsRange = [];    // class token ranges excluded from the top-level flow walk
 	$lines   = substr_count( $src, "\n" ) + 1;
 	$classes = [];
 	$funcs   = [];

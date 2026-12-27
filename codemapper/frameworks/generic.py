@@ -110,6 +110,7 @@ def entries(B):
 
 
 def checks(B, parse_errors, INCLUDES, fl):
+    """Compare extracted facts with text counts and report resolution coverage."""
     m = B.m
     stat = m.stat
     CHECKS = []

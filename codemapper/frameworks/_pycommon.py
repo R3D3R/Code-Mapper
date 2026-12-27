@@ -10,6 +10,7 @@ def files(B):
     return (f for f in B.files if f[3] == 'py' and B.local_path(f[0], 'py') is not None)
 
 
+# These predicates filter framework interpretation without renumbering graph IDs.
 def file_in_scope(B, fi):
     return 0 <= fi < len(B.files) and B.files[fi][3] == 'py' and B.local_path(B.files[fi][0], 'py') is not None
 
@@ -27,6 +28,7 @@ def class_and_ancestors(B, ci):
 
 
 def resolve_method(B, ci, name):
+    """Return an inherited method only if its definition belongs to this application."""
     if not class_in_scope(B, ci):
         return None
     fid = B.m.resolve_method(ci, name)
@@ -94,6 +96,7 @@ def fn_in_module(B, qual):
 
 
 def parse(B, rel):
+    """Parse an in-scope Python file without importing or executing it."""
     if not file_in_scope(B, B.fidx.get(rel, -1)):
         return None
     try:

@@ -41,6 +41,7 @@ def alias_constant_hooks(B):
 
 
 def event_key(B, text, fi):
+    """Resolve literal, constant and class event names into the shared hook key."""
     text = text.strip()
     if text[:1] in '\'"':
         return text[1:-1]

@@ -40,7 +40,7 @@ class Build:
         self.log = opts.get('log') or (lambda *a: None)
         self.entries = []      # [kind, label, method, handlerFid, handlerText, lvl, gateFid, gateText, ownerFid, line, note, routeIdx]
         self.routes = []       # dicts shown in the route panel
-        self.X, self.X_NOTE = None, {}
+        self.X, self.X_NOTE = None, {}  # Dispatcher edges: [target fid, line, ...] per source fid.
         self.roles, self.metacaps = [], {}
         self.cap_guards = {}   # guard name -> index of the capability argument
         self.cap_prefix = {}   # capability prefix -> label
@@ -55,8 +55,8 @@ class Build:
         self.version = opts.get('version') or ''
         self.include_aliases = {}
         self.include_fallback = []
-        self.application_roots = {}
-        self.base_profiles = {}
+        self.application_roots = {}  # Language -> scan-relative prefix, empty or ending in '/'.
+        self.base_profiles = {}  # Language rules for files outside a detected application.
 
     # ---- helpers for framework modules
     def app_path(self, rel, lang='php'):
@@ -70,12 +70,15 @@ class Build:
         return rel[len(prefix):] if rel.startswith(prefix) else None
 
     def app_root(self, lang='php'):
+        """Absolute application directory; self.root remains the user's scan directory."""
         return os.path.join(self.root, self.application_roots.get(lang, ''))
 
     def has_app_file(self, rel, lang='php'):
+        """Check retained files, so excluded metadata cannot affect discovery."""
         return self.app_path(rel, lang) in self.source_paths
 
     def read_app(self, rel, lang='php'):
+        """Read application metadata only when it survived the source exclusions."""
         path = self.app_path(rel, lang)
         if path not in self.source_paths:
             raise FileNotFoundError('Application file was excluded or does not exist: ' + path)
@@ -89,6 +92,7 @@ class Build:
         return self.profiles.get(lang, {}), local
 
     def add_entry(self, kind, label, handler, handler_text='', lvl='file', gate=-1, gate_text='', owner=-1, line=0, note='', method='', route=None):
+        """Register an entry and optional route using existing function IDs."""
         ri = -1
         if route is not None:
             ri = len(self.routes)
@@ -97,6 +101,7 @@ class Build:
         return ri
 
     def add_dispatch(self, src, targets, line, note):
+        """Link a framework dispatcher to its possible handlers without duplicate edges."""
         if src is None or src < 0:
             return
         seen = set(self.X[src][0::2])
@@ -107,9 +112,11 @@ class Build:
         self.X_NOTE[src] = note
 
     def add_listener(self, hook, cb_fid, cb_text, owner, line, priority='', kind='listener'):
+        """Queue a framework listener for the model's later hook-linking pass."""
         self.m.extra_listeners.append([hook, cb_fid, cb_text, owner, line, priority, kind])
 
     def first_dyn_line(self, fid, default=None):
+        """Choose a representative source line for a dynamic dispatcher."""
         ls = [l for cat, what, l, txt in self.m.K[fid] if cat == 'Dynamic call']
         return ls[0] if ls else (default or self.m.F[fid][2])
 
@@ -122,6 +129,7 @@ class Build:
             return h.read()
 
     def method_fids(self, ci, public_only=True):
+        """Select candidate action methods, excluding constructors and private-style names."""
         out = []
         for fid in self.m.METHODS_OF.get(ci, []):
             vis = self.m.VIS[fid]
@@ -150,6 +158,7 @@ class Build:
 
 
 def classify(rel, php_ext, has_asp):
+    """Return a language kind, distinguishing minified JS; None means unsupported."""
     ext = rel.rsplit('.', 1)[-1].lower() if '.' in rel.rsplit('/', 1)[-1] else ''
     if ext == 'inc' and has_asp and 'inc' not in php_ext:
         return 'asp'
@@ -241,6 +250,7 @@ def rebase_include_values(profile, prefix):
 
 
 def run(root, opts):
+    """Build the HTML report and return its counts, checks, and optional graph data."""
     B = Build(root, opts)
     log = B.log
     profiles_all = PR.available()
@@ -614,6 +624,7 @@ def run(root, opts):
 
 
 def _step(B, label, anchor, unresolved, lang='php'):
+    """Resolve a profile flowchart anchor to the shared file and function IDs."""
     m = B.m
     if anchor.startswith('file:'):
         rel = anchor[5:]

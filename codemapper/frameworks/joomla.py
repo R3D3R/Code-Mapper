@@ -55,6 +55,7 @@ def prepare(B):
 
 
 def _task_methods(B, ci, base_methods):
+    """Collect inherited public tasks, excluding BaseController helpers except display."""
     m = B.m
     out, seen = [], set()
     for c in B.class_and_ancestors(ci):
@@ -75,7 +76,7 @@ def entries(B):
     base = m.class_index('BaseController', B.fidx.get(B.app_path('libraries/src/MVC/Controller/BaseController.php')))
     base_methods = {m.F[f][0].lower() for f in m.METHODS_OF.get(base, [])} if base >= 0 else set()
     all_tasks = []
-    ctrl_by_name = {}
+    ctrl_by_name = {}  # (application, component, controller name) -> class ID.
     for ci, c in enumerate(m.classes):
         rel = (B.local_path(B.files[c[2]][0]) or '')
         if c[0] != 'class' or '/src/Controller/' not in rel or '/tests/' in rel:
@@ -276,6 +277,7 @@ def _component(expr, src, pos):
 
 
 def _api(B, m, ctrl_by_name, all_tasks, rel, owner, ln, meth, path, ctrl, task, comp, pub):
+    """Record an API route and its resolved controller task, if available."""
     ci = ctrl_by_name.get(('API', comp, ctrl.lower()), -1)
     t = m.resolve_method(ci, task) if ci >= 0 else None
     B.add_entry('API route', path, -1 if t is None else t, (ctrl + '.' + task) if t is None else '', 'public' if pub else 'token', owner=owner, line=ln, method=meth,

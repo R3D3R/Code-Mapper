@@ -109,6 +109,7 @@ def _entity_handlers(B):
 
 
 def _roles(B):
+    """Read default role permissions from the standard installation profile."""
     base = 'core/profiles/standard/config/install/'
     rows = []
     for rel in B.all_files:

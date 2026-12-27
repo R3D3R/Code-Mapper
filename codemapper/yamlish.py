@@ -9,6 +9,7 @@ import re
 
 
 def _scalar(s):
+    """Convert a supported YAML scalar or inline collection to a Python value."""
     s = s.strip()
     if not s:
         return None
@@ -30,6 +31,7 @@ def _scalar(s):
 
 
 def _split_flow(s):
+    """Split inline collection items without splitting quoted or nested commas."""
     out, cur, depth, q = [], '', 0, None
     for ch in s:
         if q:
@@ -79,6 +81,7 @@ def _kv(line):
 
 
 def _strip_comment(line):
+    """Remove a trailing YAML comment while preserving hashes inside quotes."""
     out, q = '', None
     for i, ch in enumerate(line):
         if q:
@@ -93,16 +96,18 @@ def _strip_comment(line):
 
 
 def loads(text):
-    lines = []
+    """Parse the supported YAML subset into plain Python values."""
+    lines = []  # Significant lines as (indentation, stripped content).
     for raw in text.replace('\t', '    ').split('\n'):
         if raw.strip() in ('---', '...'):
             continue
         s = _strip_comment(raw)
         if s.strip():
             lines.append((len(s) - len(s.lstrip()), s.strip()))
-    pos = [0]
+    pos = [0]  # Shared cursor lets recursive blocks consume the same line stream.
 
     def block(indent):
+        """Consume one mapping or sequence at the given indentation."""
         if pos[0] >= len(lines):
             return None
         ind, s = lines[pos[0]]
@@ -146,6 +151,7 @@ def loads(text):
         return out
 
     def _value(v, indent):
+        """Read an inline value or consume its indented continuation."""
         v = v.strip()
         if v and v not in ('|', '>', '|-', '>-', '|+', '>+'):
             if v[0] in '[{' and not _balanced(v):

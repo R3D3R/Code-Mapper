@@ -10,10 +10,11 @@ import os
 import posixpath
 import re
 
-WILD = None
+WILD = None  # Unknown fragment of a path expression; never treated as literal text.
 
 
 def split_top(e, sep):
+    """Split an expression outside quoted strings and nested parentheses/brackets."""
     parts, cur, depth, q, i = [], '', 0, None, 0
     while i < len(e):
         ch = e[i]
@@ -60,6 +61,7 @@ def balanced(e):
 
 
 def _wraps(e):
+    """Whether the outer parentheses enclose the entire expression."""
     d = 0
     for i, ch in enumerate(e):
         d += ch == '('
@@ -187,6 +189,7 @@ def collect_defines(read, php_files, evaluator, rounds=4):
                 if '/' in v or v == '':
                     found.setdefault(name, set()).add(v)
         for name, vals in found.items():
+            # Learn a new constant only when all discovered definitions agree.
             if name not in evaluator.consts and len(vals) == 1:
                 evaluator.consts[name] = next(iter(vals))
                 changed = True
@@ -240,5 +243,6 @@ def resolve(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs=(), alias
         while n < min(len(a), len(b)) - 1 and a[n] == b[n]:
             n += 1
         return (-n, len(x))
+    # Prefer a nearby include target when an unknown prefix matches several files.
     hits.sort(key=closeness)
     return fidx[hits[0]], 1

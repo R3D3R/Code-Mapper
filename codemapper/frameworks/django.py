@@ -16,6 +16,7 @@ VIEWSET_ACTIONS = (('list', 'GET', ''), ('create', 'POST', ''), ('retrieve', 'GE
 
 
 def _default_perms(B):
+    """Return default DRF permissions and the settings file that declared them."""
     for f in PY.files(B):
         if re.search(r'settings', B.local_path(f[0], 'py')):
             s = B.read(f[0])
@@ -26,6 +27,7 @@ def _default_perms(B):
 
 
 def _class_access(B, ci, default_perm):
+    """Combine inherited access hints with DRF defaults when none are declared."""
     m = B.m
     ancestors = PY.class_and_ancestors(B, ci)
     txt = ' '.join(m.classes[c][10] and ' '.join(m.classes[c][10]) or '' for c in ancestors)
@@ -38,8 +40,8 @@ def _class_access(B, ci, default_perm):
 def entries(B):
     m = B.m
     default_perm, settings_file = _default_perms(B)
-    seen_files = set()
-    count = [0]
+    seen_files = set()  # (file ID, URL prefix): one URLconf may be mounted more than once.
+    count = [0]  # Mutable total shared by the nested route helpers.
 
     def add(path, fid, verb, text, decs_extra, lvl_hint=None, csrf=False, owner_fi=None, line=0, kind='Django route', cls=-1):
         decs = (m.ATTRS[fid] if fid >= 0 else []) + decs_extra

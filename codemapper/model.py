@@ -17,6 +17,8 @@ SCALARS = {'string', 'int', 'integer', 'float', 'bool', 'boolean', 'array', 'mix
 
 
 class Model:
+    """Shared graph tables; file, class and function IDs are stable list indices."""
+
     def __init__(self, root, records, files, fidx, profiles):
         self.root = root
         self.files = files            # [rel, subsystem, lines, kind]
@@ -41,6 +43,7 @@ class Model:
         return {'php': 'php', 'py': 'py', 'cs': 'cs', 'asp': 'asp'}.get(k, k)
 
     def _load(self):
+        """Index extractor records before resolving calls and hooks."""
         files, fidx = self.files, self.fidx
         self.classes, self.CPROPS = [], []
         self.cls_short = collections.defaultdict(lambda: collections.defaultdict(list))
@@ -69,7 +72,8 @@ class Model:
                 if p >= 0 and p != ci:
                     self.PARENT[ci] = p
                     self.children[p].append(ci)
-        # functions
+        # Function-indexed tables; F rows are [name, fileId, start, end, classId, summary, since].
+        # PN/CH hold parameter names/changelog; META holds (parameter types, return type).
         self.F, self.PN, self.CH, self.FACTS, self.META, self.VIS, self.ATTRS = [], [], [], [], [], [], []
         self.top_of = {}
         self.func_by = collections.defaultdict(lambda: collections.defaultdict(list))
@@ -239,6 +243,7 @@ class Model:
         return []
 
     def fid_of(self, cname, m):
+        """Find a method declared on a class, without searching its ancestors."""
         ci = cname if isinstance(cname, int) else self.class_index(cname)
         t = self.meth.get((ci, m.lower())) if ci >= 0 else None
         return -1 if t is None else t
@@ -279,6 +284,7 @@ class Model:
 
     # ------------------------------------------------------------------ type inference (class indices)
     def types_from(self, tstr, ctx_ci, fi):
+        """Translate type hints into possible class IDs, ignoring scalar and unknown types."""
         out = []
         lang = self.lang_of_file(fi)
         for t in re.split(r'[|&,]', (tstr or '').replace('?', '').replace('(', '').replace(')', '')):
@@ -304,13 +310,14 @@ class Model:
     _prop_cache = None
 
     def prop_types(self, ci, prop, depth=0):
+        """Infer a property's classes from declarations, assignments and parent classes."""
         if self._prop_cache is None:
             self._prop_cache = {}
         ci = ci if isinstance(ci, int) else self.class_index(ci)
         key = (ci, prop)
         if key in self._prop_cache:
             return self._prop_cache[key]
-        self._prop_cache[key] = []
+        self._prop_cache[key] = []  # Break cycles through self-referential property assignments.
         out, cur, seen = [], ci, set()
         while cur >= 0 and cur not in seen:
             seen.add(cur)
@@ -327,6 +334,7 @@ class Model:
         return out
 
     def assign_types(self, fid, kind, a, b, depth):
+        """Decode an extractor assignment record into possible value classes."""
         ctx = self.F[fid][4]
         fi = self.F[fid][1]
         if kind == 'new':
@@ -355,6 +363,7 @@ class Model:
         return []
 
     def local_types(self, fid, var, depth=0):
+        """Infer receiver classes from local hints, assignments, fields or profile globals."""
         ctx = self.F[fid][4]
         fi = self.F[fid][1]
         if var in ('$this', 'self', 'this'):
@@ -374,6 +383,7 @@ class Model:
         return out
 
     def recv_types(self, fid, rs):
+        """Resolve an extractor's compact receiver description to possible class IDs."""
         k = rs[0] if rs else '?'
         ctx = self.F[fid][4]
         fi = self.F[fid][1]
@@ -396,8 +406,12 @@ class Model:
 
     # ------------------------------------------------------------------ edges
     def build_edges(self):
+        """Resolve calls and collect security facts, registrations and include expressions."""
         F, FACTS = self.F, self.FACTS
+        # C/Q/A/R/O: resolved calls, probable calls, ambiguous names, references, overrides.
+        # Edge rows alternate target IDs and source lines; A uses unresolved names instead.
         self.C, self.Q, self.A, self.R, self.O = [], [], [], [], []
+        # G/S/K are per-function guards, request sources and security-relevant calls.
         self.G, self.S, self.K = [], [], []
         self.HF = collections.defaultdict(list)
         self.HL = collections.defaultdict(list)
@@ -532,6 +546,7 @@ class Model:
             self.HL[hook].append([owner, cbid, cbtxt, line, pri, kind, 0])
 
     def build_hooks(self):
+        """Link literal hook names with compatible dynamically constructed names."""
         names = sorted(set(self.HF) | set(self.HL))
         self.hidx = {h: i for i, h in enumerate(names)}
 
@@ -550,7 +565,7 @@ class Model:
                     if rx.match(lit):
                         matches[h].add(self.hidx[lit])
                         matches[lit].add(self.hidx[h])
-        self.HOOKS = []
+        self.HOOKS = []  # [name, dynamic, fires, listeners, matchingHookIds, summary, since]
         for h in names:
             fires = self.HF.get(h, [])
             doc = next(((r[4], r[5]) for r in fires if r[4] and 'documented in' not in r[4]), ('', ''))

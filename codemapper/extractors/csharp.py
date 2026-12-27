@@ -22,6 +22,8 @@ SQL_CLAUSE = re.compile(r'\b(ORDER\s+BY|GROUP\s+BY|TOP|LIMIT|OFFSET|IN\s*\()\s*[
 
 
 class T:
+    """Lexer token; holes holds token lists for interpolated-string expressions."""
+
     __slots__ = ('k', 'v', 'line', 'holes')
 
     def __init__(self, k, v, line, holes=None):
@@ -172,6 +174,7 @@ def lex(src):
 
 
 def match_brackets(toks):
+    """Map each delimiter index to its partner for skipping nested token ranges."""
     M = {}
     st = []
     for i, t in enumerate(toks):
@@ -221,6 +224,8 @@ def gen_close(toks, i):
 
 
 class Profile:
+    """Precompiled profile rules shared by source files and embedded view code."""
+
     def __init__(self, P):
         lo = lambda xs: {x.lower() for x in xs}
         self.P = P
@@ -247,9 +252,9 @@ class Body:
     def __init__(self, pr, toks, M, params, bound, cls):
         self.pr, self.t, self.M = pr, toks, M
         self.f = {}
-        self.env = {}
-        self.ret = {}
-        self.occ = {}
+        self.env = {}            # variable/property -> {origin: applied sanitisers}
+        self.ret = {}            # taint merged from return expressions
+        self.occ = {}            # (call name, line) -> occurrence number
         self.cls = cls
         for i, p in enumerate(params):
             self.env[p] = {'P|' + str(i): []}
@@ -261,6 +266,7 @@ class Body:
 
     @staticmethod
     def merge(t, u):
+        """Keep only sanitisers common to every merged path for an origin."""
         for o, s in u.items():
             t[o] = [x for x in t[o] if x in s] if o in t else list(s)
 
@@ -279,6 +285,7 @@ class Body:
             self.add('fl', [cat, name, line, row, extra])
 
     def callsite(self, name, line, targs):
+        """Record argument taint and identify the call result for later linking."""
         k = self.occ[(name, line)] = self.occ.get((name, line), 0) + 1
         row = [[i, self.enc(t)] for i, t in targs if self.enc(t)]
         if row:
@@ -311,6 +318,7 @@ class Body:
 
     # ---------------------------------------------------------------- expressions
     def tx(self, a, b):
+        """Propagate taint through expression tokens [a, b)."""
         t = {}
         lit = ''
         i = a
@@ -773,6 +781,7 @@ def parse_params(toks, M, o, c):
 
 
 def extract_cs(rel, src, pr):
+    """Find declarations and analyse their bodies without compiling the file."""
     toks = lex(src)
     M = match_brackets(toks)
     rec = {'p': rel, 'n': src.count('\n') + 1, 'lang': 'cs', 'ns': '', 'use': {}, 'cl': [], 'fn': []}
@@ -1043,6 +1052,7 @@ def member(toks, M, i, n, rec, ti, attrs, pr, doc_lines, ns):
 
 
 def add_fn(rec, ti, cls, name, toks, M, a, b, params, typ, mods, attrs, pr, doc_lines, ns, line=None, kind='method', expr=False):
+    """Bind request parameters, analyse a member body, and append its fact record."""
     line = line or toks[a].line
     is_action = False
     bases = ' '.join([cls[4]] + cls[5])

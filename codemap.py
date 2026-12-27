@@ -19,6 +19,7 @@ from codemapper import core, profile  # noqa: E402
 
 
 def main(argv=None):
+    """Validate CLI options, build the map, and print its coverage summary."""
     ap = argparse.ArgumentParser(prog='codemap.py', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('source', nargs='?', help='folder with the code to map (scanned recursively)')
     ap.add_argument('-p', '--profile', action='append', default=[], metavar='NAME',
