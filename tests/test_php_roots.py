@@ -155,6 +155,56 @@ class PhpFrameworkRootTests(unittest.TestCase):
         self.assertGreaterEqual(nested['totals']['Include edges'], 5)
         self.assertEqual(len(nested['extra']['bootstrap']), 3)
 
+    def test_wordpress_bundled_plugin_layouts_remain_in_core_application(self):
+        write_files(self.source, WORDPRESS)
+        baseline = self.scan(self.source)
+        bundled = {
+            'wp-content/plugins/akismet/akismet.php': """<?php
+/* Plugin Name: Bundled plugin fixture */
+require_once __DIR__ . '/abilities/class-akismet-ability.php';
+add_action('wp_ajax_nopriv_bundled_probe', 'bundled_probe');
+function bundled_probe() { echo 'plugin'; }
+""",
+            'wp-content/plugins/akismet/abilities/class-akismet-ability.php': """<?php
+class BundledAbility { public function run() { return 'ability'; } }
+""",
+            'wp-content/plugins/akismet/views/activate.php': "<?php echo $_GET['view'];",
+            'wp-content/themes/bundled/style.css': '/* Theme Name: Bundled theme fixture */',
+            'wp-content/themes/bundled/functions.php': """<?php
+add_action('wp_ajax_nopriv_theme_probe', 'theme_probe');
+function theme_probe() { echo 'theme'; }
+""",
+        }
+        write_files(self.source, bundled)
+        direct, nested = self.scan(self.source), self.scan(self.wrapper)
+        self.assert_parity(direct, nested)
+        self.assertEqual(direct['frameworks'], ['WordPress'])
+        for key in ('version', 'roles', 'metacaps'):
+            self.assertEqual(direct[key], baseline[key])
+        self.assertEqual(direct['extra']['bootstrap'], baseline['extra']['bootstrap'])
+        self.assertTrue(set(entry_signature(baseline)).issubset(entry_signature(direct)))
+        expected_files = {rel for rel in bundled if rel.endswith('.php')}
+        self.assertTrue(expected_files.issubset({f[0] for f in direct['files']}))
+        self.assertTrue({self.prefix + rel for rel in expected_files}.issubset(
+            {f[0] for f in nested['files']}))
+        handlers = {direct['F'][e[3]][0] for e in direct['entries'] if e[3] >= 0}
+        self.assertTrue({'bundled_probe', 'theme_probe'}.issubset(handlers))
+        self.assertTrue(any(row[2] >= 0 and direct['files'][row[2]][0] ==
+                            'wp-content/plugins/akismet/abilities/class-akismet-ability.php'
+                            for row in direct['includes']))
+        self.assertGreater(direct['totals']['Include edges'], baseline['totals']['Include edges'])
+
+    def test_wordpress_with_canonical_nested_joomla_remains_multiple_applications(self):
+        write_files(self.source, WORDPRESS)
+        write_files(self.source / 'other-site', {
+            'libraries/src/Factory.php': '<?php class Factory {}',
+            'administrator/index.php': '<?php echo "admin";',
+        })
+        for root in (self.source, self.wrapper):
+            with self.subTest(root=root):
+                with self.assertRaisesRegex(SystemExit, 'Multiple PHP application roots were found:'):
+                    self.scan(root)
+
     def test_sibling_php_registrations_do_not_become_wordpress_entries(self):
         write_files(self.source, WORDPRESS)
         expected = self.scan(self.source)

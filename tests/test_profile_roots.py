@@ -181,6 +181,58 @@ class ProfileRootTests(unittest.TestCase):
         })
         self.assertEqual(self.discover(self.base, excluded=['source/libraries', 'source/administrator'])['joomla'], ['source/'])
 
+    def test_bundled_plugin_layouts_do_not_identify_another_framework(self):
+        for name in ('wordpress', 'drupal', 'laravel', 'phpbb', 'cakephp'):
+            for prefix in ('', 'release/source/'):
+                with self.subTest(profile=name, prefix=prefix):
+                    root = self.base / name / ('nested' if prefix else 'direct')
+                    write_files(root / prefix, dict(LAYOUTS[name], **{
+                        'wp-content/plugins/akismet/akismet.php': '<?php /* Plugin Name: Akismet */',
+                        'wp-content/plugins/akismet/views/activate.php': '<?php echo "view";',
+                        'wp-content/plugins/akismet/abilities/class-akismet-ability.php': '<?php class ProbeAbility {}',
+                    }))
+                    found = self.discover(root)
+                    self.assertEqual(found[name], [prefix])
+                    self.assertNotIn('joomla', found)
+
+    def test_standalone_wordpress_components_own_nested_layout_hints(self):
+        for header in ('Plugin Name:', 'Theme Name:'):
+            with self.subTest(header=header):
+                root = self.base / header.split()[0]
+                write_files(root, {
+                    'component/main.php': '<?php /* ' + header + ' Probe */',
+                    'component/lib/plugins/group/probe/probe.php': '<?php echo "library";',
+                })
+                self.assertEqual(self.discover(root), {'wordpress': ['component/']})
+
+    def test_content_and_canonical_nested_apps_remain_independent(self):
+        for nested in ('joomla', 'wordpress', 'cakephp', 'flask'):
+            with self.subTest(nested=nested):
+                root = self.base / nested
+                write_files(root, LAYOUTS['wordpress'])
+                write_files(root / 'separate', LAYOUTS[nested])
+                found = self.discover(root)
+                self.assertEqual(found['wordpress'], ['', 'separate/'] if nested == 'wordpress' else [''])
+                if nested != 'wordpress':
+                    self.assertEqual(found[nested], ['separate/'])
+
+    def test_layout_only_siblings_and_explicit_profiles_are_retained(self):
+        write_files(self.base / 'wordpress', LAYOUTS['wordpress'])
+        write_files(self.base, {
+            'wordpress/wp-content/plugins/akismet/views/activate.php': '<?php echo "view";',
+            'other/plugins/ajax/probe/src/Extension/Probe.php': '<?php class Probe {}',
+        })
+        self.assertEqual(self.discover(self.base)['joomla'], ['other/'])
+        self.assertEqual(self.discover(self.base, selected=['joomla'])['joomla'],
+                         ['other/', 'wordpress/wp-content/'])
+
+    def test_excluded_owner_markers_do_not_suppress_layout_fallback(self):
+        write_files(self.base, dict(LAYOUTS['wordpress'], **{
+            'extension/plugins/ajax/probe/src/Extension/Probe.php': '<?php class Probe {}',
+        }))
+        self.assertNotIn('joomla', self.discover(self.base))
+        self.assertEqual(self.discover(self.base, excluded=list(LAYOUTS['wordpress']))['joomla'], ['extension/'])
+
     def test_explicit_profile_uses_layout_without_detector_markers(self):
         write_files(self.base, {
             'wrapper/source/routes/web.php': '<?php Route::get("/", "HomeController@index");',

@@ -168,6 +168,7 @@ def discover(root, profiles, file_list, selected=()):
     index = _Index(root, file_list)
     selected = set(selected)
     found = {}
+    layout_hints = set()
     for name, profile in profiles.items():
         rules = profile.get('detect') or {}
         # Canonical markers score >=10; lower ranks represent content and layout hints.
@@ -227,6 +228,7 @@ def discover(root, profiles, file_list, selected=()):
                     match = rx.match(rel)
                     if match:
                         add(match.group(1), 2)
+                        layout_hints.add((name, match.group(1)))
         if name == 'asp' and candidates and not any(score >= 10 for score in candidates.values()):
             # Plain ASP has no mandatory project file; all pages form one tree.
             common = posixpath.commonpath([p.rstrip('/') or '.' for p in candidates])
@@ -240,14 +242,20 @@ def discover(root, profiles, file_list, selected=()):
     # A nested dependency is not another hosted application. Do not ignore a
     # wrapper named vendor/tests: this rule requires a distinct established
     # outer application, and only strips candidates inside its dependency tree.
-    anchors = [(name, prefix) for name, roots in found.items() for prefix, score in roots.items() if score > 0]
+    anchors = [(name, prefix, score) for name, roots in found.items() for prefix, score in roots.items() if score > 0]
     for name, candidates in list(found.items()):
         kept = {}
         for prefix, score in candidates.items():
             dependency = name not in selected and any(prefix != outer and prefix.startswith(outer) and
                              _DEPENDENCIES.intersection(prefix[len(outer):].strip('/').split('/'))
-                             for other, outer in anchors if (other, outer) != (name, prefix))
-            if not dependency:
+                             for other, outer, _ in anchors if (other, outer) != (name, prefix))
+            # Folder names alone do not identify another framework inside an established app.
+            owned_layout = name not in selected and (name, prefix) in layout_hints and any(
+                other != name and prefix.startswith(outer) and strength > score and
+                profiles[name].get('language') and
+                profiles[other].get('language') == profiles[name].get('language')
+                for other, outer, strength in anchors)
+            if not dependency and not owned_layout:
                 kept[prefix] = score
         if kept:
             found[name] = kept
