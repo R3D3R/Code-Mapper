@@ -116,6 +116,8 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
 * **Hooks & events**, **Subsystems**, **JavaScript**, **Search**, and **Accuracy & limits** – counts
   cross-checked against an independent text search, known-answer checks for the framework, and exports
   (CSV, JSON, GraphML for Gephi / yEd / Neo4j). The address bar holds a link to whatever panel is open.
+  Search includes full include/require expressions, their source locations and resolved targets;
+  unresolved paths remain searchable too.
 
 ## How it works
 
@@ -159,6 +161,10 @@ See [docs/PROFILES.md](docs/PROFILES.md) for every key, and
 * The analysis is static. Calls through variables, reflection and runtime-built names are listed as
   dynamic calls, not followed. Routes, listeners and services added at runtime by extensions, dependency
   injection containers or configuration stored in a database are not known.
+* PHP include paths use literals, known constants, configured helpers and simple local assignments.
+  Conditional or partially known paths can have several guessed targets; unknown alternatives stay
+  visible without a graph edge. Data flows track input used as the include path. Execution effects and
+  return values of included files are not inferred.
 * Data flow is approximate: array keys and object properties are not tracked separately, a value assigned
   in a branch is assumed to reach later code, and each function keeps at most 400 flows.
 * A sanitiser seen on a flow may not suit the sink (HTML escaping does not make SQL safe).

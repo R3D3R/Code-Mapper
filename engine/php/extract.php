@@ -139,10 +139,10 @@ function is_name( $t ) {
 	return $t->is( [ T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_NAME_RELATIVE ] );
 }
 function is_open( $t ) {
-	return '(' === $t->text || '[' === $t->text || '{' === $t->text || $t->is( [ T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE ] );
+	return ( $t->id < 256 && in_array( $t->text, [ '(', '[', '{' ], true ) ) || $t->is( [ T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES, T_ATTRIBUTE ] );
 }
 function is_close( $t ) {
-	return ')' === $t->text || ']' === $t->text || '}' === $t->text;
+	return $t->id < 256 && in_array( $t->text, [ ')', ']', '}' ], true );
 }
 function unq( $s ) {
 	if ( strlen( $s ) >= 2 && ( "'" === $s[0] || '"' === $s[0] ) ) {
@@ -194,6 +194,56 @@ function text( array $toks, int $max = 160 ): string {
 		}
 	}
 	return $s;
+}
+
+/** Full path text; token spacing must not change interpolated string contents. */
+function expression_text( array $toks ): string {
+	$s = '';
+	$quoted = false;
+	foreach ( $toks as $t ) {
+		if ( 34 === $t->id || $t->is( [ T_START_HEREDOC, T_END_HEREDOC ] ) ) {
+			$quoted = ! $quoted;
+		}
+		if ( ! $quoted && preg_match( '/[\w$]$/', $s ) && preg_match( '/^[\w$\\\\]/', $t->text ) ) {
+			$s .= ' ';
+		}
+		$s .= $t->text;
+	}
+	return $s;
+}
+
+/** End of an include operand, excluding enclosing arguments and low-precedence operators. */
+function include_end( array $S, array $M, array $closeAfter, int $a, int $b ): int {
+	$ternary = 0;
+	for ( $j = $a; $j < $b; $j++ ) {
+		$t = $S[ $j ];
+		if ( isset( $M[ $j ] ) && $M[ $j ] > $j ) {
+			$j = $M[ $j ];
+		} elseif ( $t->is( [ 59, 44 ] ) || is_close( $t ) || $t->is( [ T_LOGICAL_OR, T_LOGICAL_AND, T_LOGICAL_XOR, T_AS, T_DOUBLE_ARROW ] ) ) {
+			return $j;
+		} elseif ( 63 === $t->id ) {
+			$ternary++;
+		} elseif ( 58 === $t->id ) {
+			if ( ! $ternary ) {
+				return $j;
+			}
+			$ternary--;
+		}
+		if ( isset( $closeAfter[ $j ] ) ) {
+			return $j + 1;
+		}
+	}
+	return $b;
+}
+
+/** Runtime names and calls require review even when no variable token appears. */
+function include_dynamic( array $expr ): int {
+	foreach ( $expr as $t ) {
+		if ( $t->is( T_VARIABLE ) || is_name( $t ) || $t->is( [ T_NEW, T_STATIC ] ) ) {
+			return 1;
+		}
+	}
+	return 0;
 }
 /** Hook name from an argument: literal, or a pattern with {placeholders} for dynamic parts. */
 function hook_name( array $a ): array {
@@ -413,6 +463,11 @@ function out_context( string $s ): string {
 
 final class Flow {
 	public array $env = [];  // variable/property => [taint origin => applied sanitisers]
+	private array $paths = [];  // Local variable => bounded symbolic path alternatives at this point.
+	public array $includePaths = [];  // Include token index => operand after local substitutions.
+	private int $conditionalUntil = -1;
+	private int $pathBlockedUntil = -1;  // Nested declarations have their own variable scope.
+	private array $closureScopes = [];  // End token and outer state restored after each closure.
 	public array $fl = [];   // [category, name, line, [[argIdx, taint]], extra]
 	public array $ca = [];   // [name, line, n, [[argIdx, taint]]]
 	public array $o = [];    // unescaped output: [line, context, [labels], text]
@@ -426,7 +481,7 @@ final class Flow {
 	public array $skip = [];   // declaration start => end token; omit from top-level flow
 	public array $bound = [];  // parameter name => request-binding attribute
 
-	public function __construct( private array $S, private array $M, private array $closeAfter, private array $htmlBefore ) {}
+	public function __construct( private array $S, private array $M, private array $closeAfter, private array $htmlBefore, private bool $trackPaths = false ) {}
 
 	public static function merge( array &$t, array $u ): void {
 		// A sanitiser is guaranteed only when every merged path applied it.
@@ -561,6 +616,16 @@ final class Flow {
 	public function operand( int $i, int $b ): array {
 		$S = $this->S;
 		$u = $S[ $i ];
+		if ( $u->is( [ T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE ] ) ) {
+			$end = include_end( $S, $this->M, $this->closeAfter, $i + 1, $b );
+			if ( ! isset( $this->seen[ $i ] ) ) {
+				$this->seen[ $i ] = 1;
+				$this->includePaths[ $i ] = $this->pathExpr( $i + 1, $end );
+				$this->sink( 'Dynamic include', strtolower( $u->text ), $u->line, [ $this->tx( $i + 1, $end ) ] );
+			}
+			// The included file's return value is not its pathname.
+			return [ [], max( $i, $end - 1 ) ];
+		}
 		if ( '(' === $u->text ) {
 			$m = $this->M[ $i ] ?? $i;
 			return [ $this->tx( $i + 1, $m ), $m ];
@@ -770,6 +835,9 @@ final class Flow {
 			return [ $cast ? self::san( $src, $cast ) : $src, $m ];
 		}
 		$ta = array_map( fn( $r ) => $this->tx( $r[0], $r[1] ), $args );
+		if ( ! $seen ) {
+			$this->invalidatePathArgs( $args );
+		}
 		$lr = strtolower( $recv );
 		if ( in_array( $ln, SAN_METHODS, true ) ) {
 			return [ self::san( $ta[0] ?? [], '->' . $ln ), $m ];
@@ -815,6 +883,9 @@ final class Flow {
 			return [ in_array( $ln, [ 'array', 'list' ], true ) && $ta ? array_merge( ...$ta ) : [], $m ];
 		}
 		$ta = array_map( fn( $r ) => $this->tx( $r[0], $r[1] ), $args );
+		if ( ! $seen && ! in_array( strtolower( ltrim( $name, '\\' ) ), [ 'dirname', 'basename', 'realpath', 'trim', 'rtrim', 'ltrim', 'str_replace', 'strtr', 'sprintf', 'vsprintf', 'file_exists', 'is_file', 'is_dir', 'strlen', 'defined' ], true ) ) {
+			$this->invalidatePathArgs( $args );
+		}
 		if ( in_array( $ln, KILL_FUNCS, true ) || str_starts_with( $ln, 'is_' ) || str_starts_with( $ln, 'ctype_' ) || str_starts_with( $ln, 'has_' ) ) {
 			if ( ! $seen && in_array( $ln, [ 'preg_match', 'preg_match_all' ], true ) && isset( $args[2] ) && $this->S[ $args[2][0] ]->is( T_VARIABLE ) ) {
 				$this->env[ $this->S[ $args[2][0] ]->text ] ??= [];
@@ -1009,6 +1080,170 @@ final class Flow {
 		return [ $key, $weak || '=' !== $op->text, $j + 2 ];
 	}
 
+	/** Snapshot local values, leaving unknown fragments explicit and expansion bounded. */
+	private function pathExpr( int $a, int $b, bool $freeze = false ): array {
+		$raw = expression_text( array_slice( $this->S, $a, $b - $a ) );
+		if ( $a <= $this->pathBlockedUntil ) {
+			return [ $raw ];
+		}
+		$out = [ '' ];
+		$quoted = false;
+		foreach ( array_slice( $this->S, $a, $b - $a ) as $t ) {
+			if ( 34 === $t->id || $t->is( [ T_START_HEREDOC, T_END_HEREDOC ] ) ) {
+				$quoted = ! $quoted;
+			}
+			$values = [ $t->text ];
+			if ( ! $quoted && $t->is( T_VARIABLE ) ) {
+				$known = $this->paths[ $t->text ] ?? null;
+				if ( null !== $known ) {
+					$values = array_map( fn( $v ) => '(' . $v . ')', $known );
+				} elseif ( $freeze && ! array_key_exists( $t->text, $GLOBALS['P']['include_vars'] ?? [] ) ) {
+					$values = [ '(null)' ]; // Unknown at assignment time; later writes cannot fill it in.
+				}
+			}
+			$next = [];
+			foreach ( $out as $prefix ) {
+				foreach ( $values as $v ) {
+					$s = $prefix . ( ! $quoted && preg_match( '/[\w$]$/', $prefix ) && preg_match( '/^[\w$\\\\]/', $v ) ? ' ' : '' ) . $v;
+					if ( strlen( $s ) > 16384 || count( $next ) >= 16 ) {
+						return [ 'null' ];
+					}
+					$next[] = $s;
+				}
+			}
+			$out = array_values( array_unique( $next ) );
+		}
+		return $out;
+	}
+
+	private function pathAssign( int $i, string $key, int $r, int $end ): void {
+		if ( ! $this->trackPaths || $i <= $this->pathBlockedUntil ) {
+			return;
+		}
+		$base = $this->S[ $i ]->text;
+		$op = $this->S[ $r - 1 ]->text;
+		if ( $i > 0 && '$' === $this->S[ $i - 1 ]->text ) {
+			$this->paths = array_fill_keys( array_keys( $this->paths ), [ 'null' ] );
+			return;
+		}
+		if ( $r !== $i + 2 || ! in_array( $op, [ '=', '.=', '??=' ], true ) || ( isset( $this->S[ $r ] ) && '&' === $this->S[ $r ]->text ) ) {
+			$this->paths[ $base ] = [ 'null' ];
+			return;
+		}
+		$values = $this->pathExpr( $r, $end, true );
+		$old = $this->paths[ $key ] ?? [ 'null' ];
+		if ( '.=' === $op ) {
+			$joined = [];
+			foreach ( $old as $a ) {
+				foreach ( $values as $b ) {
+					if ( count( $joined ) >= 16 || strlen( $a ) + strlen( $b ) + 5 > 16384 ) {
+						$joined = [ 'null' ];
+						break 2;
+					}
+					$joined[] = '(' . $a . ').(' . $b . ')';
+				}
+			}
+			$values = $joined;
+		}
+		if ( $this->depth > 0 || $i <= $this->conditionalUntil || '??=' === $op ) {
+			$values = array_merge( $old, $values );
+		}
+		$values = array_values( array_unique( $values ) );
+		$this->paths[ $key ] = count( $values ) <= 16 ? $values : [ 'null' ];
+	}
+
+	/** Unknown callees can take arguments by reference; stale paths must not become exact edges. */
+	private function invalidatePathArgs( array $args ): void {
+		if ( ! $this->trackPaths || ! $this->paths ) {
+			return;
+		}
+		foreach ( $args as [ $a, $b ] ) {
+			for ( $j = $a; $j < $b; $j++ ) {
+				if ( $this->S[ $j ]->is( T_VARIABLE ) && isset( $this->paths[ $this->S[ $j ]->text ] ) ) {
+					$this->paths[ $this->S[ $j ]->text ] = [ 'null' ];
+				}
+			}
+		}
+	}
+
+	/** Skip named declarations; anonymous functions inherit only their PHP capture scope. */
+	private function enterClosure( int $i, int $b ): int {
+		$S = $this->S;
+		$arrow = $S[ $i ]->is( T_FN );
+		$j = $i + 1;
+		if ( isset( $S[ $j ] ) && '&' === $S[ $j ]->text ) {
+			$j++;
+		}
+		$named = ! $arrow && isset( $S[ $j ] ) && is_name( $S[ $j ] );
+		if ( $named ) {
+			$j++;
+		}
+		$open = $j;
+		$close = $this->M[ $open ] ?? $open;
+		$params = [];
+		for ( $j = $open + 1; $j < $close; $j++ ) {
+			if ( $S[ $j ]->is( T_VARIABLE ) ) {
+				$params[] = $S[ $j ]->text;
+			}
+		}
+		$env = $arrow ? $this->env : [];
+		$body = $close + 1;
+		for ( ; $body < $b; $body++ ) {
+			if ( '{' === $S[ $body ]->text || $S[ $body ]->is( T_DOUBLE_ARROW ) || ';' === $S[ $body ]->text ) {
+				break;
+			}
+			if ( $S[ $body ]->is( T_VARIABLE ) ) {
+				$key = $S[ $body ]->text;
+				$env[ $key ] = $this->env[ $key ] ?? [ 'V|' . $key => [] ];
+				if ( '&' === $S[ $body - 1 ]->text ) {
+					$this->paths[ $key ] = [ 'null' ];
+				}
+			}
+		}
+		$end = $arrow ? $this->stmtEnd( $body + 1, $b, true ) - 1 : ( $this->M[ $body ] ?? $body );
+		if ( $named || $body >= $b || ';' === $S[ $body ]->text ) {
+			return $end;
+		}
+		if ( ! ( $i > 0 && $S[ $i - 1 ]->is( T_STATIC ) ) ) {
+			foreach ( $this->env as $key => $value ) {
+				if ( '$this' === $key || str_starts_with( $key, '$this->' ) ) {
+					$env[ $key ] = $value;
+				}
+			}
+		}
+		foreach ( $params as $key ) {
+			$env[ $key ] = [ 'V|' . $key => [] ];
+		}
+		$this->closureScopes[] = [ $end, $this->env, $this->paths, $this->pathBlockedUntil, $this->conditionalUntil ];
+		$this->env = $env;
+		$this->paths = [];
+		$this->pathBlockedUntil = $end;
+		$this->conditionalUntil = -1;
+		return $arrow ? $body : $body - 1;
+	}
+
+	private function conditionalEnd( int $i, int $body, int $b ): int {
+		if ( ! isset( $this->S[ $body ] ) || ':' !== $this->S[ $body ]->text ) {
+			return $this->M[ $body ] ?? $this->stmtEnd( $body, $b );
+		}
+		$kind = $this->S[ $i ]->id;
+		$kind = in_array( $kind, [ T_ELSE, T_ELSEIF ], true ) ? T_IF : $kind;
+		$ends = [ T_IF => T_ENDIF, T_WHILE => T_ENDWHILE, T_FOR => T_ENDFOR, T_FOREACH => T_ENDFOREACH, T_SWITCH => T_ENDSWITCH ];
+		$end = $ends[ $kind ] ?? null;
+		$depth = 1;
+		for ( $j = $body + 1; $j < $b && null !== $end; $j++ ) {
+			if ( $this->S[ $j ]->id === $kind ) {
+				$next = ( $this->M[ $j + 1 ] ?? $j ) + 1;
+				if ( isset( $this->S[ $next ] ) && ':' === $this->S[ $next ]->text ) {
+					$depth++;
+				}
+			} elseif ( $this->S[ $j ]->id === $end && 0 === --$depth ) {
+				return $j;
+			}
+		}
+		return $b;
+	}
+
 	private function assign( string $key, array $t, bool $weak ): void {
 		if ( $weak && isset( $this->env[ $key ] ) ) {
 			self::merge( $this->env[ $key ], $t );
@@ -1030,12 +1265,49 @@ final class Flow {
 		}
 		$S = $this->S;
 		for ( $i = $a; $i < $b; $i++ ) {
+			while ( $this->closureScopes && $i > end( $this->closureScopes )[0] ) {
+				[ , $this->env, $this->paths, $this->pathBlockedUntil, $this->conditionalUntil ] = array_pop( $this->closureScopes );
+			}
 			if ( isset( $this->skip[ $i ] ) ) {
 				$i = $this->skip[ $i ];
 				continue;
 			}
 			$t = $S[ $i ];
 			$x = $t->text;
+			if ( $t->is( [ T_FUNCTION, T_FN ] ) ) {
+				$i = $this->enterClosure( $i, $b );
+				continue;
+			}
+			if ( $this->trackPaths && $t->is( [ T_IF, T_ELSEIF, T_ELSE, T_FOR, T_FOREACH, T_WHILE, T_SWITCH, T_CATCH ] ) ) {
+				$body = $i + 1;
+				if ( isset( $S[ $body ] ) && '(' === $S[ $body ]->text ) {
+					$body = ( $this->M[ $body ] ?? $body ) + 1;
+				}
+				$end = $this->conditionalEnd( $i, $body, $b );
+				$this->conditionalUntil = max( $this->conditionalUntil, $end );
+			}
+			if ( $this->trackPaths && $i > $this->pathBlockedUntil ) {
+				if ( $t->is( T_VARIABLE ) && $i > 0 && '$' === $S[ $i - 1 ]->text ) {
+					$this->paths = array_fill_keys( array_keys( $this->paths ), [ 'null' ] );
+				}
+				if ( $t->is( [ T_UNSET, T_GLOBAL ] ) ) {
+					$end = $this->stmtEnd( $i + 1, $b );
+					for ( $j = $i + 1; $j < $end; $j++ ) {
+						if ( $S[ $j ]->is( T_VARIABLE ) ) {
+							$this->paths[ $S[ $j ]->text ] = [ 'null' ];
+						}
+					}
+				}
+				if ( '&' === $x && isset( $S[ $i + 1 ] ) && $S[ $i + 1 ]->is( T_VARIABLE ) ) {
+					$this->paths[ $S[ $i + 1 ]->text ] = [ 'null' ];
+				}
+				if ( is_name( $t ) && 'extract' === short_name( $x ) && isset( $S[ $i + 1 ] ) && '(' === $S[ $i + 1 ]->text ) {
+					$this->paths = array_fill_keys( array_keys( $this->paths ), [ 'null' ] );
+				}
+				if ( $t->is( T_VARIABLE ) && ( ( isset( $S[ $i - 1 ] ) && $S[ $i - 1 ]->is( [ T_INC, T_DEC ] ) ) || ( isset( $S[ $i + 1 ] ) && $S[ $i + 1 ]->is( [ T_INC, T_DEC ] ) ) ) ) {
+					$this->paths[ $x ] = [ 'null' ];
+				}
+			}
 			if ( '{' === $x || $t->is( [ T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ] ) ) {
 				$this->depth++;
 				continue;
@@ -1047,8 +1319,15 @@ final class Flow {
 			if ( isset( $this->seen[ $i ] ) ) {
 				continue;
 			}
+			if ( $t->is( [ T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE ] ) ) {
+				$this->operand( $i, $b );
+				continue;
+			}
 			if ( $t->is( T_RETURN ) ) {
-				self::merge( $this->ret, $this->tx( $i + 1, $this->stmtEnd( $i + 1, $b ) ) );
+				$returned = $this->tx( $i + 1, $this->stmtEnd( $i + 1, $b ) );
+				if ( ! $this->closureScopes ) {
+					self::merge( $this->ret, $returned );
+				}
 				continue;
 			}
 			if ( $t->is( [ T_ECHO, T_PRINT, T_OPEN_TAG_WITH_ECHO ] ) ) {
@@ -1063,6 +1342,9 @@ final class Flow {
 					for ( $k = $as + 1; $k < $m; $k++ ) {
 						if ( $S[ $k ]->is( T_VARIABLE ) ) {
 							$this->assign( $S[ $k ]->text, $et, true );
+							if ( $this->trackPaths ) {
+								$this->paths[ $S[ $k ]->text ] = [ 'null' ];
+							}
 						}
 					}
 				}
@@ -1074,6 +1356,7 @@ final class Flow {
 					[ $key, $weak, $r ] = $tg;
 					$e  = $this->stmtEnd( $r, $b, true );
 					$rt = $this->tx( $r, $e );
+					$this->pathAssign( $i, $key, $r, $e );
 					$self = false;
 					for ( $k = $r; $k < $e; $k++ ) {
 						if ( $S[ $k ]->text === $key ) {
@@ -1105,6 +1388,9 @@ final class Flow {
 					for ( $k = $o + 1; $k < $m; $k++ ) {
 						if ( $S[ $k ]->is( T_VARIABLE ) ) {
 							$this->assign( $S[ $k ]->text, $rt, true );
+							if ( $this->trackPaths ) {
+								$this->paths[ $S[ $k ]->text ] = [ 'null' ];
+							}
 						}
 					}
 				}
@@ -1445,12 +1731,10 @@ foreach ( $files as $path ) {
 			continue;
 		}
 		if ( $t->is( [ T_INCLUDE, T_INCLUDE_ONCE, T_REQUIRE, T_REQUIRE_ONCE ] ) ) {
-			$expr = [];
-			for ( $j = $i + 1; $j < $N && ';' !== $S[ $j ]->text; $j++ ) {
-				$expr[] = $S[ $j ];
-			}
-			$dyn = (int) (bool) array_filter( $expr, fn( $u ) => $u->is( T_VARIABLE ) );
-			$add( 'inc', [ text( $expr, 200 ), $t->line, $dyn ] );
+			$end = include_end( $S, $M, $closeAfter, $i + 1, $N );
+			$expr = array_slice( $S, $i + 1, $end - $i - 1 );
+			$dyn = include_dynamic( $expr );
+			$add( 'inc', [ expression_text( $expr ), $t->line, $dyn, $i ] );
 			if ( $dyn ) {
 				$add( 'k', [ 'Dynamic include', strtolower( $t->text ), $t->line, $t->text . ' ' . text( $expr, 130 ) ] );
 			}
@@ -1701,6 +1985,13 @@ foreach ( $files as $path ) {
 		}
 	}
 	$putFlow = function ( array &$f, Flow $w ) {
+		foreach ( $f['inc'] ?? [] as $k => $inc ) {
+			$paths = $w->includePaths[ $inc[3] ] ?? [ $inc[0] ];
+			$f['inc'][ $k ] = array_slice( $inc, 0, 3 );
+			if ( $paths !== [ $inc[0] ] ) {
+				$f['inc'][ $k ][] = [ 'paths' => $paths ];
+			}
+		}
 		foreach ( [ 'fl' => $w->fl, 'ca' => $w->ca, 'o' => $w->o, 'st' => $w->st, 'lc' => $w->lc ] as $k => $v ) {
 			if ( $v ) {
 				$f[ $k ] = $v;
@@ -1718,7 +2009,7 @@ foreach ( $files as $path ) {
 	foreach ( $funcs as &$fn ) {
 		if ( isset( $fn['si'] ) ) {
 			$skip[ $fn['si'] ] = $M[ $fn['si'] ] ?? $fn['si'];
-			$w = new Flow( $S, $M, $closeAfter, $htmlBefore );
+			$w = new Flow( $S, $M, $closeAfter, $htmlBefore, ! empty( $fn['f']['inc'] ) );
 			$w->bound = $fn['pa'];
 			$w->run( $fn['si'] + 1, $M[ $fn['si'] ] ?? $fn['si'], $fn['pn'] );
 			$putFlow( $fn['f'], $w );
@@ -1726,7 +2017,7 @@ foreach ( $files as $path ) {
 		unset( $fn['si'] );
 	}
 	unset( $fn );
-	$w       = new Flow( $S, $M, $closeAfter, $htmlBefore );
+	$w       = new Flow( $S, $M, $closeAfter, $htmlBefore, ! empty( $top['inc'] ) );
 	$w->skip = $skip;
 	$w->run( 0, $N, [] );
 	$putFlow( $top, $w );

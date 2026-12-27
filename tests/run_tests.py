@@ -114,7 +114,7 @@ CASES = {
         ('Blade {!! !!} listed', lambda D: has_k(D, 'Markup marked safe', '{!!')),
     ],
     'php_generic': [
-        ('include path with variables matched to inc/functions.php (guessed)', lambda D: any(x[5] and D['files'][x[2]][0] == 'inc/functions.php' for x in D['includes'] if x[2] >= 0)),
+        ('include path with assigned variables resolves to inc/functions.php', lambda D: any(not x[5] and D['files'][x[2]][0] == 'inc/functions.php' for x in D['includes'] if x[2] >= 0)),
         ('file guarded with defined() or exit is internal', lambda D: entry(D, 'Entry file', 'inc/functions.php', 'internal')),
         ('$_GET[id] reaches mysqli query through get_item', lambda D: flow(D, '$_GET[id]', 'Raw SQL call', None, False)),
         ('$_GET[next] in header("Location: …") is a redirect', lambda D: flow(D, '$_GET[next]', 'Redirect')),
@@ -122,6 +122,13 @@ CASES = {
         ('$_POST[blob] reaches unserialize', lambda D: flow(D, '$_POST[blob]', 'Deserialisation')),
         ('session value written from request and read elsewhere', lambda D: flow(D, '$_GET[q]', 'Stored data write') and any(s[0] == 'session' and s[4] == 'r' for s in D['store'])),
         ('is_admin_user() recognised as a check', lambda D: has_guard(D, 'is_admin_user')),
+    ],
+    'php_includes': [
+        ('local variable path resolves to parts/a.php', lambda D: any(fn(D, x[0]) == 'local_path' and x[2] >= 0 and D['files'][x[2]][0] == 'parts/a.php' and not x[5] for x in D['includes'])),
+        ('both conditional include targets are retained', lambda D: {D['files'][x[2]][0] for x in D['includes'] if fn(D, x[0]) == 'conditional_path' and x[2] >= 0} == {'parts/a.php', 'parts/b.php'}),
+        ('request path reaches include', lambda D: flow(D, '$_GET[page]', 'Dynamic include', 'direct_input', False)),
+        ('caller input reaches require in a helper', lambda D: flow(D, '$_GET[layout]', 'Dynamic include', 'parameter_input', False)),
+        ('helper return reaches include_once', lambda D: flow(D, '$_POST[template]', 'Dynamic include', 'returned_input', False)),
     ],
     'wp_plugin': [
         ('wp_ajax_nopriv_ action is public', lambda D: entry(D, 'AJAX action', 'admin-ajax.php?action=mp_lookup', 'public', 'mp_lookup')),
@@ -147,7 +154,7 @@ def main(argv):
         failed += len(result.failures) + len(result.errors)
     for name in names:
         src = os.path.join(HERE, 'fixtures', name)
-        needs_php = name in ('laravel_app', 'php_generic', 'wp_plugin')
+        needs_php = name in ('laravel_app', 'php_generic', 'php_includes', 'wp_plugin')
         if needs_php and not has_php:
             print('SKIP', name, '(php-cli not found)')
             continue

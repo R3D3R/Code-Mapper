@@ -173,13 +173,16 @@ def checks(B, parse_errors, INCLUDES, fl):
     if n_listen:
         CHECKS.append(['Hook/event callbacks resolved to a function', sum(1 for h in m.HOOKS for r in h[3] if r[1] >= 0), n_listen, 'Unresolved: callbacks held in variables or built at runtime.'])
         CHECKS.append(['Hook names built at runtime linked to literal names', sum(1 for h in m.HOOKS if h[1] and h[4]), sum(1 for h in m.HOOKS if h[1]), 'Pattern match, e.g. wp_ajax_{$action} ↔ wp_ajax_heartbeat.'])
-    stat_inc = [x for x in INCLUDES if not x[4]]
     if INCLUDES:
-        CHECKS.append(['Static include/require/import paths resolved to a file', sum(1 for x in stat_inc if x[2] >= 0 and not x[5]), len(stat_inc),
-                       'Resolved from literals, __DIR__/__FILE__, dirname(), constants found in define() calls and profile constants. Unresolved are files not in the analysed folder (configuration created at install time, optional extensions, external packages).'])
-        dyn = [x for x in INCLUDES if x[4]]
-        if dyn:
-            CHECKS.append(['Include paths built from variables matched to a file (guessed)', sum(1 for x in dyn if x[2] >= 0), len(dyn), 'The literal part of the path (for example \'includes/functions.\' after a root-path variable) matched a real file; the closest match to the including file is used. Followed in path search with weight 2.'])
+        CHECKS.append(['Include/require/import target alternatives resolved exactly',
+                       sum(x[2] >= 0 and not x[5] for x in INCLUDES), len(INCLUDES),
+                       'Resolved from literals, directory expressions, known constants, configured helpers and simple local assignments. Each conditional target has its own row.'])
+        CHECKS.append(['Include target alternatives matched as guesses',
+                       sum(x[2] >= 0 and bool(x[5]) for x in INCLUDES), len(INCLUDES),
+                       'Conditional paths and partial path matches retain their candidate targets, with bounded expansion. Guessed edges have weight 2.'])
+        CHECKS.append(['Unresolved include target alternatives',
+                       sum(x[2] < 0 for x in INCLUDES), len(INCLUDES),
+                       'Runtime-dependent or unsupported expressions, missing files and expansion limits remain searchable without a graph edge.'])
     if B.entries:
         CHECKS.append(['Entry points with a resolved handler', sum(1 for e in B.entries if e[3] >= 0), len(B.entries), 'Unresolved handlers are callbacks held in variables, built at runtime or defined outside the analysed folder.'])
     CHECKS.append(['Data flows kept (source → sink, per reading function)', len(fl.FLOW_OUT), len(fl.FLOW_OUT) + fl.dropped, 'Each function keeps its 400 flows with the fewest sanitisers; the rest are counted but not shipped.'])

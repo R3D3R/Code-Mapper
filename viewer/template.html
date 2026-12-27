@@ -135,6 +135,8 @@ function fnLink(id, label){ if (id < 0 || id === undefined || id === null) retur
 function fileLink(fi, line){ if (fi < 0) return h('span', {class:'empty'}, 'not located'); const t = FILES[fi][0] + (line ? ':' + line : '');
   return h('span', null, h('button', {class:'lk', onclick: e => { e.stopPropagation(); openFile(fi); }}, t), copyBtn(t)); }
 function locOf(id, line){ const t = FILES[F[id][1]][0] + ':' + (line || F[id][2]); return h('span', null, h('span', {class:'mono meta'}, t), copyBtn(t)); }
+function includeStatus([, , target, , dynamic, guessed]){ return (guessed ? 'path guessed' : target < 0 ? 'unresolved' : 'resolved') + (dynamic ? ' · dynamic expression' : ''); }
+function includeBadge(row){ return h('span', {class:'pill ' + (row[2] < 0 ? 'p-warn' : 'p-tag')}, includeStatus(row)); }
 function hookLink(hi){ return h('button', {class:'lk', onclick: e => { e.stopPropagation(); openHook(hi); }}, HK[hi][0]); }
 const sinceNew = id => !!D.version && (F[id][6] || '').startsWith(D.version);
 function badges(id){ const out = []; if (sinceNew(id)) out.push(h('span', {class:'pill p-new'}, 'new in ' + D.version));
@@ -319,8 +321,19 @@ function openFn(id){
     list(fires, ([hi, l, kind]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), hookLink(hi), h('span', {class:'cat'}, kind), h('span', {class:'meta'}, hookListeners(hi).length + ' callbacks'))),
     H5('Registered as a callback on hooks (' + reg.length + ')'),
     list(reg, ([hi, owner, l, pri]) => h('div', {class:'row'}, hookLink(hi), h('span', {class:'meta'}, 'priority ' + pri + ', registered in'), fnLink(owner))),
-    incs.length ? H5('Includes') : null, incs.length ? list(incs, ([o, l, t, e, dyn, gs]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), t >= 0 ? fileLink(t) : h('code', null, e), gs ? h('span', {class:'pill p-tag', title: e}, 'path guessed') : dyn ? h('span', {class:'pill p-warn'}, 'dynamic path') : null)) : null,
+    incs.length ? H5('Includes') : null, incs.length ? list(incs, row => h('div', {class:'row'}, h('span', {class:'ln'}, row[1]), h('code', null, row[3]), row[2] >= 0 ? ['→', fileLink(row[2])] : null, includeBadge(row))) : null,
   ], () => openFn(id));
+}
+function openInclude(i){
+  const row = D.includes[i]; if (!row) return;
+  const [owner, line, target, expr] = row;
+  setLink('include=' + i);
+  show('Include at ' + FILES[F[owner][1]][0] + ':' + line, [
+    h('p', null, h('code', null, expr), copyBtn(expr)), includeBadge(row),
+    h('div', {class:'kv'}, h('div', null, 'Location'), h('div', null, locOf(owner, line)),
+      h('div', null, 'Owner'), h('div', null, fnLink(owner)),
+      h('div', null, 'Target'), h('div', null, target >= 0 ? fileLink(target) : 'Not resolved statically')),
+  ], () => openInclude(i));
 }
 function fnFlowSections(id){
   const out = [], fl = FLOWSBY().get(id) || [], ps = D.psum[id] || [], ox = OUTBY().get(id) || [], sq = SQLBY().get(id) || [], st = STOREBY().get(id) || [];
@@ -657,6 +670,7 @@ function openLink(hash){
   if (p.has('file')){ const fi = FILES.findIndex(f => f[0] === p.get('file')); if (fi >= 0) openFile(fi); return true; }
   if (p.has('route')){ const ri = D.routes.findIndex((_, i) => routeKey(i) === p.get('route')); if (ri >= 0) openRoute(ri); return true; }
   if (p.has('flow')){ const i = +p.get('flow'); if (D.flows[i]) openFlow(i); return true; }
+  if (p.has('include')){ const i = +p.get('include'); if (D.includes[i]) openInclude(i); return true; }
   if (p.has('path')){ const [a, b] = p.get('path').split('~'); CONN.from = byKey(a) ?? null; CONN.to = byKey(b) ?? null; go('conn'); return true; }
   return false; }
 const csvq = v => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
@@ -837,20 +851,22 @@ function buildIndex(){ if (INDEX) return INDEX; INDEX = [];
   CL.forEach((c, i) => INDEX.push([c[0][0].toUpperCase() + c[0].slice(1), c[1], () => openClass(i), FILES[c[2]][0] + ':' + c[3]]));
   HK.forEach((x, i) => INDEX.push(['Hook', x[0], () => openHook(i), '']));
   EN.forEach(e => INDEX.push(['Entry point', e[0] + ': ' + (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], () => e[11] >= 0 ? openRoute(e[11]) : e[3] >= 0 && openFn(e[3]), e[3] >= 0 ? fnLoc(e[3]) : (e[4] || '')]));
+  D.includes.forEach((row, i) => { const [owner, line, target, expr] = row, loc = FILES[F[owner][1]][0] + ':' + line;
+    INDEX.push(['Include', expr, () => openInclude(i), loc, [expr, target >= 0 ? FILES[target][0] : '', fnName(owner), loc, includeStatus(row)].join(' '), row]); });
   return INDEX; }
 R.search = () => {
-  const types = ['File', 'Function', 'Class', 'Interface', 'Trait', 'Enum', 'Struct', 'Record', 'Module', 'Hook', 'Entry point'].filter(t => buildIndex().some(x => x[0] === t));
+  const types = ['File', 'Function', 'Class', 'Interface', 'Trait', 'Enum', 'Struct', 'Record', 'Module', 'Hook', 'Entry point', 'Include'].filter(t => buildIndex().some(x => x[0] === t));
   const on = new Set(types);
-  const q = h('input', {type:'search', placeholder:'Search files, functions, classes, hooks, entry points…', oninput: () => draw()});
+  const q = h('input', {type:'search', placeholder:'Search names, paths and include expressions…', oninput: () => draw()});
   const bar = h('div', {class:'toolbar'}, q);
   types.forEach(t => { const cb = h('input', {type:'checkbox', onchange: e => { e.target.checked ? on.add(t) : on.delete(t); draw(); }}); cb.checked = true; bar.append(h('label', null, cb, t)); });
   const tb = h('tbody'), info = h('p', {class:'meta'});
   main.append(h('p', {class:'hint'}, 'Substring search across ' + fmt(buildIndex().length) + ' entries. Click a name to open it.'), bar, info,
     h('table', null, h('thead', null, h('tr', null, ['Type', 'Name', 'Location'].map(c => h('th', null, c)))), tb));
   function draw(){ const qq = (q.value || '').trim().toLowerCase(); if (qq.length < 2){ tb.replaceChildren(); info.textContent = 'Type at least 2 characters.'; return; }
-    const r = buildIndex().filter(x => on.has(x[0]) && x[1].toLowerCase().includes(qq));
+    const r = buildIndex().filter(x => on.has(x[0]) && (x[4] || x[1]).toLowerCase().includes(qq));
     r.sort((a, b) => (a[1].toLowerCase().replace(/\(\)$/, '').endsWith(qq) ? -1 : 0) - (b[1].toLowerCase().replace(/\(\)$/, '').endsWith(qq) ? -1 : 0) || a[1].length - b[1].length);
-    tb.replaceChildren(...r.slice(0, 400).map(x => h('tr', null, h('td', null, h('span', {class:'cat'}, x[0])), h('td', null, h('button', {class:'lk', onclick: x[2]}, x[1])), h('td', null, x[3] ? h('span', null, h('span', {class:'mono meta'}, x[3]), copyBtn(x[3])) : ''))));
+    tb.replaceChildren(...r.slice(0, 400).map(x => h('tr', null, h('td', null, h('span', {class:'cat'}, x[0])), h('td', null, h('button', {class:'lk', onclick: x[2]}, x[1]), x[5] ? h('div', {class:'meta'}, x[5][2] >= 0 ? fileLink(x[5][2]) : null, includeBadge(x[5])) : null), h('td', null, x[3] ? h('span', null, h('span', {class:'mono meta'}, x[3]), copyBtn(x[3])) : ''))));
     info.textContent = r.length + ' result(s)' + (r.length > 400 ? ' — first 400 shown' : ''); }
   draw(); setTimeout(() => q.focus(), 0);
 };
@@ -869,7 +885,7 @@ R.acc = () => {
     h('li', null, 'Calls are resolved to definitions: plain functions by name (with namespaces and imports); $this/self, static and parent calls through the class, its traits and its parent chain; other receivers by inferred type (parameter hints, docblocks or annotations, local assignments, property types, return types); new X() to its constructor.'),
     h('li', null, 'Method calls on values of unknown type are linked only when exactly one method in the code has that name ("probable"). Otherwise they are listed as ambiguous and followed only if you ask the Connections tab to.'),
     h('li', null, 'Hooks and events connect the code that fires them to the callbacks registered on them; hook names built at runtime are pattern-matched to literal names. Callbacks passed by name become edges.'),
-    h('li', null, 'Include/require/import with a path the code spells out links the including function to the included file\'s top-level code. Paths are evaluated from literals, __DIR__, dirname(), constants defined in the code and constants named in the profile; when a variable hides part of the path, the literal part is matched to a real file and the edge is marked as guessed.'),
+    h('li', null, 'Include/require/import links the including function to the included file\'s top-level code. PHP paths use literals, directory expressions, known constants, configured helpers and simple local assignments. Conditional paths and partial matches retain bounded candidate targets as guessed edges. Full expressions and unresolved alternatives remain available in Search.'),
     h('li', null, 'Entry points come from the framework\'s own registrations and configuration where a framework module reads them, from files a web server runs directly, from route attributes, and (only when routing was not read) from public methods of controller-like classes, marked as guessed.'),
     h('li', null, 'Checks are the permission, login and request-forgery calls named in the profile, plus (in generic profiles) calls whose names look like checks (is_admin, check_csrf, authorize, has_permission …). They show where a check happens, not what it tests.'),
     h('li', null, 'Data flows: each function is analysed once. Values are followed through assignments (a value assigned inside a branch is assumed to reach later code), loops, unpacking, return values, parameters, hooks/events and built-in functions (their result follows their arguments). A sanitiser is recorded when a known sanitising, escaping, casting or validating function wraps the value. Sources are request data and stored data as named in the profile.'),
@@ -879,7 +895,7 @@ R.acc = () => {
   main.append(h('p', {class:'hint'}, 'Download the graph and the data flows to query them in other tools (Neo4j, Gephi, a spreadsheet). Node ids are the same in every file of this map.'));
   main.append(h('div', {class:'toolbar'}, EXPORTS.map(([name, desc, make, type]) => h('button', {class:'btn', title: desc, onclick: () => download((D.name + (D.version ? '-' + D.version : '')).replace(/[^\w.-]+/g, '-') + '-' + name, make(), type)}, name))));
   main.append(h('h2', null, 'Links'));
-  main.append(h('p', {class:'hint'}, 'The address bar follows what you open (#fn=…, #hook=…, #file=…, #route=…, #flow=…, #path=start~end). The "link" button in a panel copies that part. To share it, send the map file plus the copied part; the other person adds it to the end of the map\'s address in their browser. Links name functions by Class::method@file, so they work in any map of the same code.'));
+  main.append(h('p', {class:'hint'}, 'The address bar follows what you open (#fn=…, #hook=…, #file=…, #route=…, #flow=…, #include=…, #path=start~end). The "link" button in a panel copies that part. To share it, send the map file plus the copied part; the other person adds it to the end of the map\'s address in their browser. Links name functions by Class::method@file, so they work in any map of the same code.'));
   main.append(h('h2', null, 'Known limits'));
   main.append(h('ul', {class:'hint'},
     h('li', null, 'Calls through variables (call_user_func( $callback ), $fn(), getattr(obj, name)(), reflection) cannot be resolved statically; they are listed under "Dynamic call" in security-relevant calls.'),

@@ -37,6 +37,7 @@ const T = globalThis.__T;
 check(true, 'viewer loaded in ' + (Date.now() - t0) + ' ms');
 const {F, D, EN} = T;
 const step = (name, fn) => { try { const t = Date.now(); const r = fn(); check(r !== false, name + ' (' + (Date.now() - t) + ' ms)'); } catch (e) { check(false, name + ': ' + (e && e.stack || e)); } };
+const descendants = node => [node, ...(node.children || []).flatMap(descendants)];
 
 T.TABS.forEach(([k]) => step('tab ' + k, () => { T.go(k); return T.main.children.length > 0; }));
 const pick = (n, max) => { if (full || n <= max) return [...Array(n).keys()]; const out = []; for (let i = 0; i < max; i++) out.push(Math.floor(i * n / max)); return out; };
@@ -49,6 +50,36 @@ step('open classes', () => { pick(T.CL.length, 1000).forEach(i => T.openClass(i)
 step('gates for every entry', () => { const g = T.GATES(); return EN.every(e => e[3] < 0 || g.has(e[3])); });
 step('fn keys round trip', () => { let bad = 0; pick(F.length, 5000).forEach(i => { if (T.byKey(T.fnKey(i)) !== i) bad++; }); return bad === 0; });
 step('deep link fn', () => { T.openLink('fn=' + encodeURIComponent(T.fnKey(F.length - 1))); return T.LINK().startsWith('fn='); });
+step('search include expressions, targets, owners and locations', () => {
+  if (!D.includes.length) return true;
+  T.go('search');
+  const nodes = descendants(T.main), q = nodes.find(n => n.tagName === 'input' && n.attrs.type === 'search');
+  const labels = nodes.filter(n => n.tagName === 'label');
+  if (!labels.some(n => n.textContent === 'Include')) throw new Error('Include search filter missing');
+  labels.forEach(label => { const cb = label.children.find(n => n.tagName === 'input'); cb.checked = label.textContent === 'Include'; cb.on.change({target: cb}); });
+  const tb = nodes.find(n => n.tagName === 'tbody');
+  const query = value => { q.value = value; q.on.input(); return tb.children; };
+  const sample = [...new Set([0, ...[r => r[2] < 0, r => r[2] >= 0, r => r[4], r => r[5], r => r[3].length > 160].map(test => D.includes.findIndex(test))])].filter(i => i >= 0);
+  for (const i of sample){
+    const [owner, line, target, expr, dynamic, guessed] = D.includes[i];
+    const loc = T.FILES[F[owner][1]][0] + ':' + line;
+    for (const term of [expr, expr.slice(-80), T.fnName(owner), loc, ...(target >= 0 ? [T.FILES[target][0]] : [])]){
+      if (term.trim().length < 2) continue;
+      const rows = query(term);
+      if (!rows.length || rows.some(row => row.children[0].textContent !== 'Include')) throw new Error('Include search failed for ' + term);
+    }
+    const row = query(loc).find(r => r.children[1].children[0].textContent === expr);
+    if (!row) throw new Error('Include location did not find its expression: ' + loc);
+    row.children[1].children[0].on.click({stopPropagation(){}});
+    if (!T.LINK().startsWith('include=') || !ELS.dbody.textContent.includes(expr) || !ELS.dbody.textContent.includes(loc)) throw new Error('Include result opened the wrong detail');
+    T.openLink('include=' + i);
+    const panel = ELS.dbody.textContent;
+    if (T.LINK() !== 'include=' + i || !panel.includes(expr) || !panel.includes(loc)) throw new Error('Include deep link failed');
+    const status = guessed ? 'path guessed' : target < 0 ? 'unresolved' : 'resolved';
+    if (!panel.includes(status) || (dynamic && !panel.includes('dynamic expression'))) throw new Error('Include status missing');
+    if (target >= 0 && !panel.includes(T.FILES[target][0])) throw new Error('Include target missing');
+  }
+});
 step('path search + gate box', () => { const e = EN.find(x => x[3] >= 0); if (!e) return true; const par = T.search(e[3], 'f', T.CONN.o, 20); let n = 0; par.forEach((_, v) => { if (n++ < 30) T.renderPath(T.pathTo(par, v).reverse()); }); return true; });
 step('which entry points reach', () => { const box = new El('div'); const t = D.sinks.length ? D.sinks[0][0] : 0; T.findEntries(t, box); return true; });
 step('unauthenticated surface', () => { const box = new El('div'); T.noLoginSurface(box); return true; });

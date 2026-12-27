@@ -412,11 +412,19 @@ def run(root, opts):
     ev = INC.Evaluator(consts, vars_, funcs)
     if php_paths and any(m.INCS):
         INC.collect_defines(m.read, php_paths, ev)
-    for owner, line, expr, dyn in m.INCS:
+    for owner, line, expr, dyn, paths in m.INCS:
         lang = m.lang(owner)
-        tgt, guessed = INC.resolve(expr, files[m.F[owner][1]][0], ev, fidx, php_paths if lang == 'php' else [f[0] for f in files if f[3] == lang],
-                                   B.include_fallback, B.include_aliases, lang)
-        INCLUDES.append([owner, line, tgt, expr[:160], dyn, guessed])
+        expressions = paths or [expr]
+        targets = {}
+        for path_expr in expressions:
+            for target, guessed in INC.resolve_all(path_expr, files[m.F[owner][1]][0], ev, fidx,
+                                                   php_paths if lang == 'php' else [f[0] for f in files if f[3] == lang],
+                                                   B.include_fallback, B.include_aliases, lang):
+                guessed = int(target >= 0 and (guessed or len(expressions) > 1))
+                targets[target] = min(targets.get(target, guessed), guessed)
+        # Keep the original expression and unresolved alternatives available to Search.
+        for target, guessed in targets.items():
+            INCLUDES.append([owner, line, target, expr, dyn, guessed])
     I = [[] for _ in m.F]
     IG = [[] for _ in m.F]
     for owner, line, target, _, _, guessed in INCLUDES:

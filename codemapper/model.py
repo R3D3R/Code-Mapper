@@ -540,8 +540,10 @@ class Model:
                 self.REST_RAW.append((fid, row))
             for hook, line in fa.get('cron', []):
                 self.CRON.append([hook, fid, line])
-            for expr, line, dyn in fa.get('inc', []):
-                self.INCS.append([fid, line, expr, dyn])
+            for row in fa.get('inc', []):
+                expr, line, dyn = row[:3]
+                paths = row[3].get('paths') if len(row) > 3 else None
+                self.INCS.append([fid, line, expr, dyn, paths])
         for hook, cbid, cbtxt, owner, line, pri, kind in self.extra_listeners:
             self.HL[hook].append([owner, cbid, cbtxt, line, pri, kind, 0])
 
