@@ -1,12 +1,12 @@
 # Profile reference
 
-A profile is a JSON file in `profiles/` (or passed with `-x`). Language profiles (`php`, `python`, `csharp`,
+A profile is a JSON file in `profiles/` (or passed with `-x`). Language profiles (`c`, `php`, `python`, `csharp`,
 `asp`) hold the defaults; framework profiles name a parent in `extends` and add to it.
 
 **Merging.** Parents are applied first. Lists are joined, objects are updated (a value of `null` removes a
 key), other values are replaced. Keys listed in `"_replace"` replace the parent's value instead of merging.
 
-**Names.** Function names are lower-case. Static calls are written `class::method` with the short class
+**Names.** Function names are lower-case except for case-sensitive C symbols. Static calls are written `class::method` with the short class
 name (PHP) or as dotted module paths (Python: `subprocess.check_output`). Method rules match the method
 name plus a regular expression on the receiver as written (`$this->db`, `cursor`, `Request.Query`).
 
@@ -15,7 +15,7 @@ name plus a regular expression on the receiver as written (`$this->db`, `cursor`
 | Key | Type | Meaning |
 |---|---|---|
 | `name`, `description` | string | Shown in `--list-profiles` and in the map. |
-| `language` | `php` / `py` / `cs` / `asp` | Language the profile applies to. |
+| `language` | `c` / `php` / `py` / `cs` / `asp` | Language the profile applies to. |
 | `extends` | string | Parent profile. |
 | `detect` | object | `files` (all must exist), `any` (globs, one must match a path), `content` (`[[glob, regex], …]`, a matching file must contain the regex). |
 | `sinks` | object | Function (or `class::method`) → sink category. |
@@ -32,6 +32,9 @@ name plus a regular expression on the receiver as written (`$this->db`, `cursor`
 | `guard_methods` | list | Methods that are checks. |
 | `guard_regex` | regex | Names that look like checks (heuristic; empty to switch off). |
 | `cap_guards` | object | Check → index of its capability argument (for role labels). |
+| `authorization_guards` | object | Custom guard name → `{op, arg, enforce}`. `op` identifies a permission, role, authentication or context test; `arg` is the zero-based name argument. Set `enforce: true` only for helpers known to terminate/throw on denial. |
+| `authorization_roles` | list | Explicit role profiles: label, memberships, grants, denies and completeness. An omitted scope uses the application's scope. These are labelled user-supplied profile assumptions. |
+| `authorization_entries` | list | Explicit entry requirements selected by exact `file`, `label`, `function`, and optionally `method`. At least one of the first three is required. See [authorization expressions](AUTHORIZATION.md). |
 | `cap_prefix_labels` | object | Capability prefix → label (`"a_": "administrator permission"`). |
 | `nonce_guard_regex`, `login_guard_regex` | regex | Classify checks as request-forgery checks or login checks. |
 | `hook_fire` | object | Function → `action`/`filter` (hook name in argument 0). |

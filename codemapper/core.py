@@ -630,6 +630,12 @@ def run(root, opts):
         key_fns = sorted({(m.classes[x[4]][1] + '::' if x[4] >= 0 else '') + x[0] for i, x in enumerate(m.F)
                           if x[0] != '(top-level)' and krx.search(x[0]) and not re.search(r'(^|/)(tests?|vendor)/', files[x[1]][0])})[:80]
     name = opts.get('name') or os.path.basename(B.root.rstrip('/')) or 'project'
+    from . import authorization
+    log('roles and authorization paths')
+    try:
+        auth = authorization.build(B, IG)
+    except (ValueError, OSError) as exc:
+        raise SystemExit('Authorization analysis could not start: ' + str(exc)) from exc
     DATA = {
         'name': name, 'version': B.version, 'generated': datetime.date.today().isoformat(),
         'frameworks': [PR.resolve(n, profiles_all).get('name', n) for n in frameworks], 'langs': [LANG_NAMES.get(l, l) for l in langs] + (['JavaScript / TypeScript'] if any(f[3] in ('js', 'minjs') for f in files) else []),
@@ -638,6 +644,7 @@ def run(root, opts):
         'cTu': {str(i): sorted(m.C_TUS[i]) for i in range(len(m.F)) if m.lang(i) == 'c'},
         'sinks': SINKS, 'sans': SANS, 'flows': fl.FLOW_OUT, 'ps': fl.PS, 'psum': fl.PSUM, 'sqlx': SQLX, 'outx': OUTX, 'store': STORE, 'loose': LOOSE,
         'roles': B.roles, 'metacaps': B.metacaps, 'capcfg': capcfg, 'schema': B.schema, 'changed': CHANGED, 'magic': MAGIC_OUT,
+        'auth': auth,
         'jsm': JSM, 'jsk': JSK, 'jsr': JSR, 'client': B.client,
         'hooks': m.HOOKS, 'hooksLabel': hooks_label, 'entries': B.entries, 'routes': B.routes, 'includes': INCLUDES, 'lanes': LANES, 'subs': SUBOUT,
         'checks': CHECKS, 'fnDiff': fn_diff,
@@ -660,7 +667,11 @@ def run(root, opts):
             raise SystemExit('refusing to write: an absolute local path (' + secret + ') would leak into the map. It appears in: '
                              + (', '.join(where) or 'unknown') + '. Remove it or leave those paths out with --exclude.')
     with open(TEMPLATE, encoding='utf-8') as h:
-        html = h.read().replace('__DATA__', data_json)
+        html = h.read()
+    engine_path = os.path.join(BASE, 'viewer', 'authorization.js')
+    with open(engine_path, encoding='utf-8') as h:
+        html = html.replace('/*__AUTH_ENGINE__*/', h.read())
+    html = html.replace('__DATA__', data_json)
     out = opts.get('out') or os.path.join(os.getcwd(), re.sub(r'[^\w.-]+', '-', name) + (('-' + B.version) if B.version else '') + '-code-map.html')
     with open(out, 'w', encoding='utf-8') as h:
         h.write(html)

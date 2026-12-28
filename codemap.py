@@ -28,6 +28,7 @@ def main(argv=None):
     ap.add_argument('--also-detect', action='store_true', help='with --profile, also add any profiles detected automatically')
     ap.add_argument('-x', '--extra-profile', action='append', default=[], metavar='FILE.json',
                     help='your own profile file, merged on top (add sinks, sanitisers, checks, include constants ...)')
+    ap.add_argument('--roles', metavar='FILE.json', help='permission snapshot for role-aware searches (replaces matching scoped roles)')
     ap.add_argument('-o', '--out', metavar='FILE.html', help='output file (default: <name>[-<version>]-code-map.html in the current folder)')
     ap.add_argument('-n', '--name', help='project name shown in the map (default: the folder name)')
     ap.add_argument('-V', '--version-label', dest='version', help='release label (default: read from the source when the framework allows)')
@@ -60,7 +61,7 @@ def main(argv=None):
     log = (lambda *x: None) if a.quiet else (lambda *x: print('[codemap]', *x, file=sys.stderr))
     res = core.run(a.source, {'profiles': a.profile, 'auto': a.also_detect, 'extra_profiles': a.extra_profile, 'out': a.out,
                               'name': a.name, 'version': a.version, 'log': log, 'exclude': a.exclude,
-                              'exclude_folders': excluded_folders, 'exclude_files': excluded_files})
+                              'exclude_folders': excluded_folders, 'exclude_files': excluded_files, 'roles': a.roles})
     if not a.quiet:
         print('languages :', ', '.join(core.LANG_NAMES.get(x, x) for x in res['langs']) or '-')
         print('frameworks:', ', '.join(res['frameworks']) or 'generic')
