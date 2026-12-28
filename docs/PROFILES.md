@@ -84,6 +84,26 @@ name plus a regular expression on the receiver as written (`$this->db`, `cursor`
 | `guard_attr_regex`, `guard_decorator_regex` | Attributes (`is_authenticated`) and decorators (`login_required`) that are checks. |
 | `store_subscript_regex` | Objects whose items are stored data (`session`, `cache`). |
 
+## C
+
+C settings use case-sensitive function names and zero-based argument indexes. Supply build settings
+through `-x c-build.json` with `"language": "c"`; include directories are relative to the selected
+source root. Only retained project files can be included, so exclusions also apply to headers.
+
+| Key | Meaning |
+|---|---|
+| `c_defines` | Object-like preprocessor macro → value, for example `{"FEATURE_HTTP": "1"}`. Only the selected configuration is analysed. |
+| `c_include_dirs` | Ordered project-relative header search directories, for example `["include", "src"]`. |
+| `c_entry_functions` | Native startup function names. With none present, non-static functions become library API candidates. |
+| `request_functions` | Function → label for returned input, such as `getenv` → `environment`. |
+| `c_buffer_sources` | Input function → `{label, buffer_args}` or `{label, variadic_from}` for buffers filled by the call. |
+| `c_buffer_transfers` | Copy/format function → `{dest, sources}` or `{dest, variadic_from}` for approximate buffer taint transfer. |
+| `c_format_args` | Formatting function → format-string argument index. Only that argument drives the format-string flow. |
+| `sinks`, `c_sink_args` | Function → sink category, and function → relevant argument indexes. Unconfigured sinks use all arguments. |
+
+These are source-analysis rules, not ABI declarations or memory-safety proofs. Unknown function-pointer
+targets, missing headers and parse failures remain visible in the report's limitations.
+
 ## C# / .NET
 
 | Key | Meaning |

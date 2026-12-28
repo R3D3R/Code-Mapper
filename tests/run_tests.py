@@ -6,6 +6,7 @@
 Also runs tests/viewer_smoke.cjs on each map when node is available.
 """
 import os
+import importlib.util
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,15 @@ def has_guard(D, name_part):
 
 
 CASES = {
+    'c_project': [
+        ('main is a native process entry', lambda D: any(e[0] == 'C program entry' and e[5] == 'process' and fn(D, e[3]) == 'main' for e in D['entries'])),
+        ('project header resolves exactly', lambda D: any(x[2] >= 0 and D['files'][x[2]][0] == 'include/app.h' for x in D['includes'])),
+        ('argv reaches command execution through a helper', lambda D: flow(D, 'argv', 'Command execution', 'main')),
+        ('input buffer reaches command execution', lambda D: flow(D, 'read', 'Command execution', 'read_command')),
+        ('input format string is visible', lambda D: flow(D, 'argv', 'Format string', 'main')),
+        ('literal commands do not invent input flows', lambda D: not flow(D, '', 'Command execution', 'literal_control')),
+        ('unknown function pointer stays visible', lambda D: has_k(D, 'Dynamic call', 'handler')),
+    ],
     'flask_app': [
         ('route /shop/item has no access rule', lambda D: entry(D, 'Flask route', '/shop/item', 'public?', 'item')),
         ('blueprint url_prefix applied to /shop/go', lambda D: entry(D, 'Flask route', '/shop/go', 'public?')),
@@ -145,6 +155,7 @@ def main(argv):
     names = argv[1:] or sorted(CASES)
     has_php = shutil.which('php') is not None
     has_node = shutil.which('node') is not None
+    has_c = all(importlib.util.find_spec(name) for name in ('pycparser', 'pcpp'))
     out_dir = tempfile.mkdtemp(prefix='codemap-tests-')
     failed = 0
     if len(argv) == 1:
@@ -157,6 +168,9 @@ def main(argv):
         needs_php = name in ('laravel_app', 'php_generic', 'php_includes', 'wp_plugin')
         if needs_php and not has_php:
             print('SKIP', name, '(php-cli not found)')
+            continue
+        if name == 'c_project' and not has_c:
+            print('SKIP', name, '(install requirements-c.txt for C support)')
             continue
         out = os.path.join(out_dir, name + '.html')
         res = core.run(src, {'out': out, 'return_data': True})

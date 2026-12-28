@@ -22,13 +22,14 @@ TEMPLATE = os.path.join(BASE, 'viewer', 'template.html')
 PHP_EXTRACTOR = os.path.join(BASE, 'engine', 'php', 'extract.php')
 
 LANG_EXT = {
+    'c': ['c', 'h'],
     'py': ['py', 'pyw'],
     'cs': ['cs', 'cshtml', 'razor', 'aspx', 'ascx', 'master', 'asmx', 'ashx', 'asax', 'svc'],
     'asp': ['asp', 'asa'],
     'js': ['js', 'mjs', 'cjs', 'jsx', 'ts', 'tsx', 'vue', 'svelte'],
 }
-LANG_NAMES = {'php': 'PHP', 'py': 'Python', 'cs': 'C# / .NET', 'asp': 'Classic ASP', 'js': 'JavaScript / TypeScript'}
-BASE_PROFILE = {'php': 'php', 'py': 'python', 'cs': 'csharp', 'asp': 'asp'}
+LANG_NAMES = {'c': 'C', 'php': 'PHP', 'py': 'Python', 'cs': 'C# / .NET', 'asp': 'Classic ASP', 'js': 'JavaScript / TypeScript'}
+BASE_PROFILE = {'c': 'c', 'php': 'php', 'py': 'python', 'cs': 'csharp', 'asp': 'asp'}
 
 
 class Build:
@@ -159,6 +160,8 @@ class Build:
 
 def classify(rel, php_ext, has_asp):
     """Return a language kind, distinguishing minified JS; None means unsupported."""
+    if rel.endswith('.C'):  # Uppercase .C conventionally denotes C++.
+        return None
     ext = rel.rsplit('.', 1)[-1].lower() if '.' in rel.rsplit('/', 1)[-1] else ''
     if ext == 'inc' and has_asp and 'inc' not in php_ext:
         return 'asp'
@@ -339,6 +342,27 @@ def run(root, opts):
 
     # ------------------------------------------------------------ extractors
     records = []
+    if 'c' in merged:
+        try:
+            from .extractors import c_ast
+            import pycparser
+            import pcpp
+        except ImportError as e:
+            raise SystemExit('C analysis needs pycparser and pcpp. Install the optional dependencies with '
+                             'python -m pip install -r ' + os.path.join(BASE, 'requirements-c.txt') +
+                             ', or run with the Python environment where they are installed.') from e
+        log('C: preprocessing and parsing', sum(f[3] == 'c' for f in files), 'files')
+        try:
+            c_records = c_ast.extract(B.root, [f[0] for f in files if f[3] == 'c'], merged['c'])
+        except ValueError as e:
+            raise SystemExit('C analysis could not start: ' + str(e)) from e
+        for record in c_records:
+            files[fidx[record['p']]][2] = record.get('n', 0)
+            B.notes.extend(record.get('notes', []))
+            B.limits.extend(record.get('limits', []))
+            if record.get('err'):
+                B.limits.append('C parse failure in ' + record['p'] + ': ' + record['err'])
+        records += c_records
     if 'php' in merged:
         import shutil
         if not shutil.which('php'):
@@ -373,6 +397,8 @@ def run(root, opts):
     for r in records:
         files[fidx[r['p']]][2] = r.get('n', 0)
     for row in files:
+        if row[3] == 'c':  # Do not reopen C files rejected by the parser's resource limits.
+            continue
         if row[3] in ('js', 'minjs') or not row[2]:
             try:
                 with open(os.path.join(B.root, row[0]), encoding='utf-8', errors='replace') as h:
@@ -398,6 +424,9 @@ def run(root, opts):
             mod.prepare(B)
     log('linking calls')
     m.build_edges()
+    if any(m.Q[i] for i in range(len(m.F)) if m.lang(i) == 'c'):
+        B.limits.append('Ambiguous C function definitions are shown as probable call alternatives in Connections; '
+                        'automatic data-flow chains omit these edges and their return values. Select the intended build sources to resolve them.')
     m.build_hooks()
     B.X = [[] for _ in m.F]
 
@@ -412,8 +441,13 @@ def run(root, opts):
     ev = INC.Evaluator(consts, vars_, funcs)
     if php_paths and any(m.INCS):
         INC.collect_defines(m.read, php_paths, ev)
-    for owner, line, expr, dyn, paths in m.INCS:
+    for owner, line, expr, dyn, paths, metadata in m.INCS:
         lang = m.lang(owner)
+        if lang == 'c':
+            # The preprocessor already resolved this directive against retained headers only.
+            target = fidx.get(metadata.get('target'), -1)
+            INCLUDES.append([owner, line, target, expr, dyn, 0])
+            continue
         expressions = paths or [expr]
         targets = {}
         for path_expr in expressions:
@@ -601,11 +635,14 @@ def run(root, opts):
         'frameworks': [PR.resolve(n, profiles_all).get('name', n) for n in frameworks], 'langs': [LANG_NAMES.get(l, l) for l in langs] + (['JavaScript / TypeScript'] if any(f[3] in ('js', 'minjs') for f in files) else []),
         'files': files, 'classes': m.classes, 'F': m.F, 'C': m.C, 'Q': m.Q, 'A': m.A, 'R': m.R, 'O': m.O, 'G': m.G, 'S': m.S, 'K': m.K,
         'I': I, 'IG': IG, 'X': B.X, 'xNote': B.X_NOTE, 'PN': m.PN, 'vis': m.VIS, 'attrs': m.ATTRS,
+        'cTu': {str(i): sorted(m.C_TUS[i]) for i in range(len(m.F)) if m.lang(i) == 'c'},
         'sinks': SINKS, 'sans': SANS, 'flows': fl.FLOW_OUT, 'ps': fl.PS, 'psum': fl.PSUM, 'sqlx': SQLX, 'outx': OUTX, 'store': STORE, 'loose': LOOSE,
         'roles': B.roles, 'metacaps': B.metacaps, 'capcfg': capcfg, 'schema': B.schema, 'changed': CHANGED, 'magic': MAGIC_OUT,
         'jsm': JSM, 'jsk': JSK, 'jsr': JSR, 'client': B.client,
         'hooks': m.HOOKS, 'hooksLabel': hooks_label, 'entries': B.entries, 'routes': B.routes, 'includes': INCLUDES, 'lanes': LANES, 'subs': SUBOUT,
-        'checks': CHECKS, 'fnDiff': fn_diff, 'notes': B.notes + [x for p in merged.values() for x in p.get('notes', [])], 'limits': B.limits,
+        'checks': CHECKS, 'fnDiff': fn_diff,
+        'notes': list(dict.fromkeys(B.notes + [x for p in merged.values() for x in p.get('notes', [])])),
+        'limits': list(dict.fromkeys(B.limits + [x for p in merged.values() for x in p.get('limits', [])])),
         'texts': texts, 'ref': ref, 'keyFns': key_fns, 'keyHooks': key_hooks, 'redirectHooks': redir_hooks, 'extra': B.extra,
         'totals': collections.OrderedDict([
             ('Files', len(files)), ('Lines', sum(r[2] for r in files if r[3] not in ('minjs',))),

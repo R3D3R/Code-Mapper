@@ -42,11 +42,14 @@ class Flows:
         self.CALLEE = []
         for u in range(len(F)):
             d = collections.defaultdict(list)
-            for lst in (m.C[u], m.Q[u]):
+            # Alternative C definitions need build/link information before forming a flow.
+            edges = (m.C[u],) if m.lang(u) == 'c' else (m.C[u], m.Q[u])
+            for lst in edges:
                 for j in range(0, len(lst), 2):
                     v = lst[j]
-                    if v not in d[F[v][0].lower()]:
-                        d[F[v][0].lower()].append(v)
+                    name = F[v][0] if m.lang(u) == 'c' else F[v][0].lower()
+                    if v not in d[name]:
+                        d[name].append(v)
             self.CALLEE.append(d)
         self.OVR = []
         for u in range(len(F)):
@@ -75,7 +78,9 @@ class Flows:
         self.FLOWS = {}
 
     def callees(self, u, name):
-        n = name.split('::')[-1].lstrip('->').split('.')[-1].lower()
+        n = name.split('::')[-1].lstrip('->').split('.')[-1]
+        if self.LANG[u] != 'c':
+            n = n.lower()
         return self.CALLEE[u].get(n, [])
 
     def base_ret(self, v):

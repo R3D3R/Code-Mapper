@@ -1,0 +1,3 @@
+# Optional dependencies for C parsing and in-process preprocessing.
+pycparser==2.22
+pcpp==1.30

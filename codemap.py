@@ -4,7 +4,8 @@
   python3 codemap.py <source-folder> [options]
 
 The source is only read and parsed: nothing in it is executed. PHP needs php-cli (8.0+) on PATH;
-Python, C#/.NET, classic ASP and JavaScript are handled in Python (standard library only).
+C uses the optional dependencies in requirements-c.txt. Python, C#/.NET, classic ASP and JavaScript
+are handled in Python (standard library only).
 Every path in the output is relative to <source-folder>, so the map can be shared and used with any
 copy of the same release.
 """

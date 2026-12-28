@@ -16,6 +16,18 @@ RX_ATTR_ROUTE = re.compile(r'^(?:[\w\\]*\\)?(Route|Get|Post|Put|Patch|Delete|Hea
 def entries(B):
     m = B.m
     files = B.files
+    if 'c' in B.profiles:
+        c_functions = [i for i, f in enumerate(m.F) if m.lang(i) == 'c' and f[0] != '(top-level)']
+        names = set(B.profiles['c'].get('c_entry_functions', ['main', 'wmain', 'WinMain', 'wWinMain']))
+        entry_ids = [i for i in c_functions if m.F[i][0] in names and 'static' not in m.VIS[i].split()]
+        for fid in entry_ids:
+            B.add_entry('C program entry', m.F[fid][0], fid, '', 'process', owner=fid, line=m.F[fid][2],
+                        note='Native process entry point. Operating-system permissions and caller privileges are outside this source map.')
+        if not entry_ids:
+            for fid in c_functions:
+                if 'static' not in m.VIS[fid].split():
+                    B.add_entry('C library API (candidate)', m.F[fid][0], fid, '', 'library', owner=fid, line=m.F[fid][2],
+                                note='Externally visible C function; actual exports and caller reachability depend on the build and host application.')
     for lang in ('php', 'asp'):
         if not B.profiles.get(lang):
             continue
@@ -116,12 +128,12 @@ def checks(B, parse_errors, INCLUDES, fl):
     CHECKS = []
     fn_diff = []
     n_by_lang = collections.Counter(B.files[r[1]][3] for r in m.F if r[0] == '(top-level)')
-    for lang, label in (('php', 'PHP'), ('py', 'Python'), ('cs', 'C#/.NET'), ('asp', 'Classic ASP')):
+    for lang, label in (('c', 'C'), ('php', 'PHP'), ('py', 'Python'), ('cs', 'C#/.NET'), ('asp', 'Classic ASP')):
         n = n_by_lang.get(lang, 0)
         tot = sum(1 for f in B.files if f[3] == lang)
         if tot:
             errs = [p for p in parse_errors if p in B.fidx and B.files[B.fidx[p]][3] == lang]
-            how = {'php': "PHP's tokenizer", 'py': "Python's ast parser", 'cs': 'the C# lexer', 'asp': 'the ASP/VBScript lexer'}[lang]
+            how = {'c': 'the C parser', 'php': "PHP's tokenizer", 'py': "Python's ast parser", 'cs': 'the C# lexer', 'asp': 'the ASP/VBScript lexer'}[lang]
             CHECKS.append([label + ' files read by ' + how, n, tot, 'Files that could not be read: ' + (', '.join(errs[:20]) + (' …' if len(errs) > 20 else '') if errs else 'none') + '.'])
     if n_by_lang.get('php'):
         RX_FN = re.compile(r'^\s*(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+&?\s*[A-Za-z_]\w*\s*\(')

@@ -171,7 +171,7 @@ function hookFirers(hi){ const out = []; [hi, ...HK[hi][4]].forEach(j => HK[j][2
 
 /* ---------------- entry gates: how an attacker reaches an entry point, and checks seen along a path ---------------- */
 let _gates, _incGuards = new Map();
-const LVL = {public: ['p-bad', 'no login'], 'public?': ['p-bad', 'no access rule found'], login: ['p-warn', 'login required'], perm: ['p-warn', 'permission check'], token: ['p-warn', 'API token / credentials'], content: ['p-tag', 'stored content'], internal: ['p-tag', 'internal'], file: ['p-tag', 'direct request'], guess: ['p-tag', 'guessed (routing not read)']};
+const LVL = {public: ['p-bad', 'no login'], 'public?': ['p-bad', 'no access rule found'], login: ['p-warn', 'login required'], perm: ['p-warn', 'permission check'], token: ['p-warn', 'API token / credentials'], content: ['p-tag', 'stored content'], internal: ['p-tag', 'internal'], file: ['p-tag', 'direct request'], guess: ['p-tag', 'guessed (routing not read)'], process: ['p-tag', 'process entry'], library: ['p-tag', 'library API candidate']};
 const lvlOf = k => LVL[k] || ['p-tag', k];
 const loginRx = D.capcfg.loginRx ? new RegExp(D.capcfg.loginRx, 'i') : null, nonceRx = D.capcfg.nonceRx ? new RegExp(D.capcfg.nonceRx, 'i') : null;
 function incGuards(fid){ /* guards in the top-level code of fid and of every file it includes (transitively) */
@@ -283,6 +283,7 @@ function openFn(id){
     h('div', null, ...badges(id)),
     h('div', {class:'kv'},
       h('div', null, 'Location'), h('div', null, locOf(id), h('span', {class:'meta'}, ' lines ' + f[2] + '–' + f[3])),
+      (D.cTu || {})[id] ? h('div', null, 'Translation units') : null, (D.cTu || {})[id] ? h('div', null, D.cTu[id].map(p => h('div', null, h('code', null, p)))) : null,
       ci >= 0 ? h('div', null, 'Class') : null, ci >= 0 ? h('div', null, h('button', {class:'lk', onclick: () => openClass(ci)}, CL[ci][1]), CL[ci][5] ? h('span', {class:'meta'}, ' extends ' + CL[ci][5]) : null) : null,
       h('div', null, 'Subsystem'), h('div', null, FILES[f[1]][1]),
       f[6] ? h('div', null, 'Since') : null, f[6] ? h('div', null, f[6]) : null,
@@ -301,13 +302,13 @@ function openFn(id){
     ...fnFlowSections(id),
     H5('Permission & nonce checks inside this function (' + D.G[id].length + ')'),
     list(D.G[id], ([g, a, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('code', null, g + '(' + a + ')')), 'None inside this function — checks may happen in callers (see "Called by").'),
-    H5('Request input read here (' + D.S[id].length + ')'),
+    H5('Input sources read here (' + D.S[id].length + ')'),
     list(D.S[id], ([k, key, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, k), key ? h('code', null, key) : null)),
     H5('Security-relevant calls (' + D.K[id].length + ')'),
     list(D.K[id], ([c, w, l, t]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, c), h('code', null, t))),
     H5('Calls (' + D.C[id].length / 2 + ')'),
     list(pairs(D.C[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v), ...badges(v))),
-    D.Q[id].length ? H5('Probable calls — receiver type unknown, unique method name (' + D.Q[id].length / 2 + ')') : null,
+    D.Q[id].length ? H5((FILES[f[1]][3] === 'c' ? 'C call alternatives — multiple matching definitions (' : 'Probable calls — receiver type unknown, unique method name (') + D.Q[id].length / 2 + ')') : null,
     D.Q[id].length ? list(pairs(D.Q[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v))) : null,
     D.O[id].length ? H5('Subclass overrides this may reach — late binding (' + D.O[id].length / 2 + ')') : null,
     D.O[id].length ? list(pairs(D.O[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v))) : null,
@@ -388,7 +389,7 @@ function openFile(fi){
   const jk = D.jsk.filter(x => x[1] === fi), jr = D.jsr.filter(x => x[1] === fi);
   show(f[0], [
     h('div', {class:'kv'}, h('div', null, 'Path'), h('div', null, h('code', null, f[0]), copyBtn(f[0])), h('div', null, 'Subsystem'), h('div', null, f[1]),
-      h('div', null, 'Lines'), h('div', null, fmt(f[2])), h('div', null, 'Type'), h('div', null, f[3] === 'php' ? 'PHP' : f[3] === 'minjs' ? 'Minified JS' : 'JavaScript')),
+      h('div', null, 'Lines'), h('div', null, fmt(f[2])), h('div', null, 'Type'), h('div', null, ({c:'C', php:'PHP', py:'Python', cs:'C# / .NET', asp:'Classic ASP', js:'JavaScript / TypeScript', minjs:'Minified JS'})[f[3]] || f[3])),
     ids.length ? H5('Functions & methods (' + (ids.length - 1) + ') and top-level code') : null,
     ids.length ? list(ids, i => h('div', {class:'row'}, h('span', {class:'ln'}, F[i][2]), fnLink(i, isTop(i) ? '(top-level code)' : fnName(i)), ...badges(i))) : null,
     incBy.length ? H5('Included by (' + incBy.length + ')') : null, incBy.length ? list(incBy, ([o, l]) => h('div', {class:'row'}, fnLink(o), h('span', {class:'meta'}, 'line ' + l))) : null,
@@ -657,10 +658,10 @@ function clientSide(){
 let LINK = '', TAB = 'flows';
 function setLink(s){ LINK = s; try { history.replaceState(null, '', '#' + s); } catch (e) {} }
 let _dupKey;
-// Deep links use names and paths, with a line suffix only for duplicate definitions.
+// Duplicate C header definitions also need their preprocessing context in deep links.
 function fnKey(id){ const base = i => (isTop(i) ? '(top)' : fnName(i).replace(/\(\)$/, '')) + '@' + FILES[F[i][1]][0];
   if (!_dupKey){ _dupKey = new Map(); F.forEach((_, i) => { const b = base(i); _dupKey.set(b, (_dupKey.get(b) || 0) + 1); }); }
-  const b = base(id); return _dupKey.get(b) > 1 ? b + ':' + F[id][2] : b; }
+  const b = base(id); return _dupKey.get(b) > 1 ? b + ':' + F[id][2] + ((D.cTu || {})[id] ? '@tu=' + JSON.stringify(D.cTu[id]) : '') : b; }
 let _keyIdx;
 function byKey(k){ if (!_keyIdx) _keyIdx = new Map(F.map((_, i) => [fnKey(i), i])); return _keyIdx.get(k); }
 function openLink(hash){
@@ -681,8 +682,8 @@ function graphEdges(){ const E = [];
     pairs(D.IG[u]).forEach(([v, l]) => E.push([u, v, 'include (guessed)', l]));
     (FIRESOF().get(u) || []).forEach(([hi, l]) => hookListeners(hi).forEach(x => { if (x[2] >= 0) E.push([u, x[2], 'hook:' + HK[hi][0], l]); })); });
   return E; }
-function nodeRow(i){ const f = F[i]; return [i, fnName(i), isTop(i) ? 'top-level' : f[4] >= 0 ? 'method' : 'function', f[4] >= 0 ? CL[f[4]][1] : '', FILES[f[1]][0], f[2], f[3], FILES[f[1]][1], (ROLES().get(i) || []).join(' | '), f[6]]; }
-const NODE_COLS = ['id', 'name', 'kind', 'class', 'file', 'line', 'end', 'subsystem', 'entry_roles', 'since'];
+function nodeRow(i){ const f = F[i]; return [i, fnName(i), isTop(i) ? 'top-level' : f[4] >= 0 ? 'method' : 'function', f[4] >= 0 ? CL[f[4]][1] : '', FILES[f[1]][0], f[2], f[3], FILES[f[1]][1], (ROLES().get(i) || []).join(' | '), f[6], ((D.cTu || {})[i] || []).join(' | ')]; }
+const NODE_COLS = ['id', 'name', 'kind', 'class', 'file', 'line', 'end', 'subsystem', 'entry_roles', 'since', 'translation_units'];
 const EXPORTS = [
   ['nodes.csv', 'Functions, methods and file top-level code (one row each)', () => csv([NODE_COLS, ...F.map((_, i) => nodeRow(i))]), 'text/csv'],
   ['edges.csv', 'Every edge: call, probable, override, callback, include, dispatch, hook', () => csv([['source', 'target', 'kind', 'line'], ...graphEdges()]), 'text/csv'],
@@ -759,7 +760,7 @@ function picker(label, key){
 R.conn = () => {
   main.append(h('p', {class:'hint'}, 'Find how code connects. The graph links a function to what it calls (including overrides in subclasses), to functions it passes as callbacks, and — through hooks and events — to every callback registered on a hook it fires. Including a file (include/require/import with a path resolved from the code) links to that file\'s top-level code, so entry files continue into what they load; includes whose path is built from variables are matched to a file when the literal part names one ("path guessed"). Paths are ranked by weight so direct calls win over guesses and broad hooks: direct call or include 1, guessed include, probable call, callback or dispatcher 2, subclass override or hook 4, ambiguous method call 6. Dispatchers are the places that call registered handlers dynamically (for example a router calling the matched controller): ' + (Object.values(D.xNote).length ? [...new Set(Object.values(D.xNote))].slice(0, 6).join('; ') : 'none were identified for this code') + '. Under each path, the gate box shows how the start can be reached and the permission/forgery checks found inside functions on the path.'));
   const opts = h('div', {class:'toolbar'});
-  [['hooks', 'Follow hooks'], ['includes', 'Follow include/require'], ['dispatch', 'Follow dispatchers (routers and handler tables)'], ['probable', 'Follow probable method calls'], ['overrides', 'Follow subclass overrides'], ['refs', 'Follow callbacks passed by name'], ['ambiguous', 'Follow ambiguous method calls (adds false paths)']].forEach(([k, l]) => {
+  [['hooks', 'Follow hooks'], ['includes', 'Follow include/require'], ['dispatch', 'Follow dispatchers (routers and handler tables)'], ['probable', 'Follow probable calls'], ['overrides', 'Follow subclass overrides'], ['refs', 'Follow callbacks passed by name'], ['ambiguous', 'Follow ambiguous method calls (adds false paths)']].forEach(([k, l]) => {
     const cb = h('input', {type:'checkbox', onchange: e => { CONN.o[k] = e.target.checked; }}); cb.checked = CONN.o[k]; opts.append(h('label', null, cb, l)); });
   const dep = h('input', {type:'number', min:'1', max:'200', value: String(CONN.depth), onchange: e => { CONN.depth = Math.max(1, Math.min(200, +e.target.value || 40)); }, style:'width:70px'});
   opts.append(h('label', {title:'Each hop adds weight: direct call or include 1, probable call, callback or dispatcher 2, subclass override or hook 4, ambiguous method call 6. Best path = lowest total weight.'}, 'Max path weight', dep));
@@ -822,7 +823,7 @@ R.hooks = () => {
 };
 
 R.subs = () => {
-  main.append(h('p', {class:'hint'}, 'Every PHP and JS file is assigned to one subsystem by its path. The bar shows size relative to the largest subsystem. Click a card to list its files.'));
+  main.append(h('p', {class:'hint'}, 'Every mapped file is assigned to one subsystem by its path. The bar shows size relative to the largest subsystem. Click a card to list its files.'));
   const max = Math.max(...D.subs.map(s => s[2])); const g = h('div', {class:'grid'});
   [...D.subs].sort((a, b) => b[2] - a[2]).forEach(s => g.append(h('button', {class:'card', onclick: () => openSub(s[0])}, h('h4', null, s[0]),
     h('div', {class:'bar'}, h('i', {style:'width:' + Math.max(2, 100 * s[2] / max) + '%'})), h('div', {class:'meta'}, fmt(s[1]) + ' files · ' + fmt(s[2]) + ' lines · ' + fmt(s[3]) + ' functions'))));
@@ -881,7 +882,7 @@ R.acc = () => {
   main.append(filterTable(['File', 'Line', 'Text'], D.fnDiff, r => h('tr', null, h('td', null, h('code', null, r[0])), h('td', null, r[1]), h('td', null, h('code', null, r[2])))));
   main.append(h('h2', null, 'How it was built'));
   main.append(h('ul', {class:'hint'},
-    h('li', null, 'Source files are parsed, never run: PHP with PHP\'s own tokenizer (PhpToken::tokenize), Python with Python\'s ast module, C#/.NET and classic ASP with lexers that understand strings, comments and blocks, JavaScript by pattern. Strings and comments are not mistaken for code.'),
+    h('li', null, 'Source files are parsed, never run: C with pycparser and in-process preprocessing, PHP with PHP\'s own tokenizer (PhpToken::tokenize), Python with Python\'s ast module, C#/.NET and classic ASP with lexers that understand strings, comments and blocks, JavaScript by pattern. Strings and comments are not mistaken for code.'),
     h('li', null, 'Calls are resolved to definitions: plain functions by name (with namespaces and imports); $this/self, static and parent calls through the class, its traits and its parent chain; other receivers by inferred type (parameter hints, docblocks or annotations, local assignments, property types, return types); new X() to its constructor.'),
     h('li', null, 'Method calls on values of unknown type are linked only when exactly one method in the code has that name ("probable"). Otherwise they are listed as ambiguous and followed only if you ask the Connections tab to.'),
     h('li', null, 'Hooks and events connect the code that fires them to the callbacks registered on them; hook names built at runtime are pattern-matched to literal names. Callbacks passed by name become edges.'),

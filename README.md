@@ -16,6 +16,7 @@ paths relative to the analysed folder, so it can be shared and opened with any c
 
 | Language | Parser | Frameworks with dedicated support |
 |---|---|---|
+| C | `pycparser` AST + in-process `pcpp` preprocessing | Portable C projects: process/library entry points, project headers and macros, direct calls, known function-pointer targets and approximate input-to-sink flows |
 | PHP | PHP's own tokenizer (`PhpToken`) | WordPress (core, plugins, themes), Drupal 8–11, Joomla 4–6, Laravel, Symfony, phpBB, plus profiles for CodeIgniter, CakePHP, Yii, Moodle, MediaWiki, PrestaShop, OpenCart, Magento; generic PHP for anything else |
 | Python | Python's `ast` module | Flask / Quart, Django and Django REST framework, FastAPI / Starlette; generic Python |
 | C# / .NET | built-in lexer and structural parser | ASP.NET Core (MVC, Web API, Razor Pages, minimal APIs, SignalR, gRPC) and ASP.NET Framework (MVC 5, Web API 2, Web Forms, `.ashx`, `.asmx`, WCF); Razor / Web Forms views |
@@ -57,8 +58,46 @@ Applications nested inside wrapper folders are detected using the same profile r
 at the selected root. Entry-point URLs remain relative to the application, while source links keep
 the full path relative to the selected folder.
 
-**Requirements:** Python 3.8 or later (standard library only). For PHP code, `php` 8.0 or later on the
+**Requirements:** Python 3.8 or later. C analysis needs the optional packages in `requirements-c.txt`;
+the other Python-based extractors use the standard library. For PHP code, `php` 8.0 or later on the
 PATH with the tokenizer extension (enabled by default). Node.js is only needed to run the viewer tests.
+
+### C projects
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-c.txt
+.venv/bin/python codemap.py path/to/c-project -o c-map.html
+```
+
+C files (`.c`, `.h`) are detected automatically; `-p c` selects the same base profile explicitly.
+The parser uses [pycparser](https://github.com/eliben/pycparser) and the
+[pcpp preprocessor](https://ned14.github.io/pcpp/preprocessor.html). It reads retained project headers
+and expands macros without running compilers, build scripts or the project itself. Standard-library
+headers use minimal parser shims. Unsupported syntax and missing headers are reported in the map.
+
+Supply build-specific macros and project-relative header directories through an extra profile:
+
+```json
+{
+  "language": "c",
+  "c_defines": {"FEATURE_HTTP": "1"},
+  "c_include_dirs": ["include", "src"]
+}
+```
+
+```sh
+.venv/bin/python codemap.py path/to/c-project -x c-build.json -o c-map.html
+```
+
+Only the selected preprocessor configuration is mapped. `main` and common native startup functions
+are process entries; a library with no startup function lists externally visible functions as API
+candidates. Their caller privileges are not inferred. Function pointers are followed when their
+targets can be resolved statically; unresolved indirect calls remain visible for review.
+If several C definitions match a call, Connections shows the alternatives, but automatic data-flow
+chains omit that call and its return value until the intended build sources are selected.
+Header functions expanded differently by source-file macros keep separate definitions and translation-unit
+labels in the viewer and exports.
 
 ### Options
 
@@ -137,7 +176,7 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
 
 A profile (`profiles/*.json`) names what matters for a language or framework: request sources, sinks,
 sanitisers, checks, hooks, include constants, subsystems and help texts. Framework profiles extend a
-language profile (`php`, `python`, `csharp`, `asp`). You can add your own with `-x my-profile.json` – for
+language profile (`c`, `php`, `python`, `csharp`, `asp`). You can add your own with `-x my-profile.json` – for
 example the helper functions of an in-house framework:
 
 ```json
@@ -158,8 +197,8 @@ See [docs/PROFILES.md](docs/PROFILES.md) for every key, and
 * If multiple independent applications use the same language in the selected tree, Code-Mapper stops
   and lists their roots. Scan each application separately or exclude the others; their route settings
   and symbols cannot safely be combined in one analysis. Supporting libraries remain part of the scan.
-* The analysis is static. Calls through variables, reflection and runtime-built names are listed as
-  dynamic calls, not followed. Routes, listeners and services added at runtime by extensions, dependency
+* The analysis is static. Unresolved calls through variables, reflection and runtime-built names are listed as
+  dynamic calls. Known C function-pointer targets can be followed. Routes, listeners and services added at runtime by extensions, dependency
   injection containers or configuration stored in a database are not known.
 * PHP include paths use literals, known constants, configured helpers and simple local assignments.
   Conditional or partially known paths can have several guessed targets; unknown alternatives stay
@@ -172,6 +211,10 @@ See [docs/PROFILES.md](docs/PROFILES.md) for every key, and
   and server configuration are applied only where a framework module reads them, and "no access rule found"
   means none was found on the handler itself.
 * The C#, classic ASP and JavaScript support is lexer- and pattern-based, not a compiler front end.
+* C support targets portable C, not C++. Compiler extensions, unavailable platform types and missing
+  build configuration can leave translation units unparsed; inspect **Accuracy & limits**. Pointer
+  aliases and writes, heap objects, buffer bounds and object lifetimes are approximate or unmodeled.
+  A memory-copy call or an input-to-sink chain is a review candidate, not proof of memory corruption.
 
 The **Accuracy & limits** tab of each map shows the counts behind these numbers for the code you mapped.
 
@@ -179,6 +222,7 @@ The **Accuracy & limits** tab of each map shows the counts behind these numbers 
 
 ```sh
 python3 tests/run_tests.py          # known-answer tests on the fixtures in tests/fixtures (+ viewer smoke tests if node is installed)
+.venv/bin/python tests/run_tests.py  # also runs the C fixtures with requirements-c.txt installed
 node tests/viewer_smoke.cjs map.html   # load any generated map headlessly and exercise every tab and panel
 ```
 
@@ -192,7 +236,7 @@ codemapper/core.py          pipeline: files, extractors, linking, frameworks, fl
 codemapper/model.py         language-independent graph and type inference
 codemapper/flows.py         inter-procedural data flow
 codemapper/includes.py      include/require path evaluation
-codemapper/extractors/      Python (ast), C#, classic ASP extractors
+codemapper/extractors/      C, Python (ast), C#, classic ASP extractors
 codemapper/frameworks/      framework modules (entry points, gates, dispatchers, roles, checks)
 engine/php/extract.php      PHP extractor (PHP tokenizer)
 profiles/                   language and framework profiles

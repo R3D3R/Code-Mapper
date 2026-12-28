@@ -19,6 +19,7 @@ _WEB_PROJECT = re.compile(r'Microsoft\.NET\.Sdk\.Web|Microsoft\.AspNetCore|Syste
 _WEB_HOST = re.compile(r'Microsoft\.AspNetCore|System\.Web|\bWebApplication\b|\bWebHost\b|\bIApplicationBuilder\b|\bIWebHostBuilder\b|ConfigureWebHostDefaults')
 _WEB_EXTENSIONS = ('.aspx', '.ascx', '.asmx', '.ashx', '.asax', '.cshtml', '.razor', '.svc')
 _LANG_EXTENSIONS = {
+    'c': ('.c', '.h'),
     'py': ('.py', '.pyw'),
     'cs': ('.cs', '.cshtml', '.razor', '.aspx', '.ascx', '.master', '.asmx', '.ashx', '.asax', '.svc'),
     'asp': ('.asp', '.asa'),
@@ -282,7 +283,8 @@ def infer_language_root(root, profiles, file_list, language):
     prefix = '' if common in ('', '.') else common + '/'
     retained = set(file_list)
     parent = prefix
-    metadata = _PY_MARKERS if language == 'py' else ('composer.json',) if language == 'php' else ()
+    metadata = (_PY_MARKERS if language == 'py' else ('composer.json',) if language == 'php'
+                else ('CMakeLists.txt', 'Makefile', 'meson.build', 'configure.ac') if language == 'c' else ())
     while True:
         if any(parent + marker in retained for marker in metadata):
             return parent

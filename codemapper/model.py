@@ -1,6 +1,6 @@
 """The language-independent model: files, classes, functions, call edges, hooks and type inference.
 
-Every extractor (PHP, Python, C#, classic ASP) produces the same per-file record:
+Every extractor (C, PHP, Python, C#, classic ASP) produces the same per-file record:
   {p: path, n: lines, lang, ns, use: {alias: qualified}, cl: [class rows], fn: [function records], top: facts}
 and this module links them into one graph. Names are looked up per language.
 """
@@ -8,7 +8,7 @@ import collections
 import os
 import re
 
-SEP = {'php': '\\', 'py': '.', 'cs': '.', 'asp': '.'}
+SEP = {'c': '::', 'php': '\\', 'py': '.', 'cs': '.', 'asp': '.'}
 CTOR = {'php': ['__construct'], 'py': ['__init__'], 'cs': [], 'asp': ['class_initialize']}
 SCALARS = {'string', 'int', 'integer', 'float', 'bool', 'boolean', 'array', 'mixed', 'null', 'void', 'false', 'true', 'callable',
            'iterable', 'object', 'resource', 'never', 'int[]', 'string[]', 'str', 'dict', 'list', 'tuple', 'set', 'bytes', 'none',
@@ -75,6 +75,7 @@ class Model:
         # Function-indexed tables; F rows are [name, fileId, start, end, classId, summary, since].
         # PN/CH hold parameter names/changelog; META holds (parameter types, return type).
         self.F, self.PN, self.CH, self.FACTS, self.META, self.VIS, self.ATTRS = [], [], [], [], [], [], []
+        self.C_TUS = []  # Translation units that contain each C definition (including header functions).
         self.top_of = {}
         self.func_by = collections.defaultdict(lambda: collections.defaultdict(list))
         self.func_q = collections.defaultdict(lambda: collections.defaultdict(list))
@@ -91,7 +92,16 @@ class Model:
             self.META.append(({}, ''))
             self.VIS.append('')
             self.ATTRS.append([])
-            for x in r.get('fn', []):
+            self.C_TUS.append(set(r.get('tu') or [r['p']]))
+            functions = []
+            for fn in r.get('fn', []):
+                # A header body can expand differently in each translation unit.
+                variants = fn.get('contexts') if lang == 'c' else None
+                if variants:
+                    functions.extend(dict(fn, **context) for context in variants)
+                else:
+                    functions.append(fn)
+            for x in functions:
                 ci = self.class_in_file(x['c'], fi, lang) if x['c'] else -1
                 fid = len(self.F)
                 self.F.append([x['n'], fi, x['l'], x['e'], ci, x.get('d', ''), x.get('v', '')])
@@ -101,13 +111,14 @@ class Model:
                 self.META.append((x.get('pt') or {}, x.get('rt') or ''))
                 self.VIS.append(x.get('vis', ''))
                 self.ATTRS.append(x.get('at') or [])
+                self.C_TUS.append(set(x.get('tu') or [r['p']]))
                 if ci >= 0:
                     self.meth.setdefault((ci, x['n'].lower()), fid)
                     self.meth_by[lang][x['n'].lower()].append(fid)
                 else:
-                    self.func_by[lang][x['n'].lower()].append(fid)
+                    self.func_by[lang][x['n'] if lang == 'c' else x['n'].lower()].append(fid)
                     q = x.get('q') or ((self.file_ns[fi] + SEP.get(lang, '\\') + x['n']) if self.file_ns[fi] else x['n'])
-                    self.func_q[lang][q.lower()].append(fid)
+                    self.func_q[lang][q if lang == 'c' else q.lower()].append(fid)
         self.METHODS_OF = collections.defaultdict(list)
         for i, x in enumerate(self.F):
             if x[4] >= 0:
@@ -217,6 +228,14 @@ class Model:
         """Plain (non-method) functions a call to `name` from fid can reach."""
         lang = self.lang(fid)
         fi = self.F[fid][1]
+        if lang == 'c':
+            ids = self.func_q[lang].get(name, []) if '::' in name else self.func_by[lang].get(name, [])
+            local = [i for i in ids if 'static' in self.VIS[i].split() and self.C_TUS[i] & self.C_TUS[fid]]
+            if local:
+                return local
+            external = [i for i in ids if 'static' not in self.VIS[i].split()]
+            same_unit = [i for i in external if self.C_TUS[i] & self.C_TUS[fid]]
+            return same_unit or external
         sep = SEP.get(lang, '\\')
         n = name.lstrip('\\')
         if sep in n or (lang == 'php' and '\\' in n):
@@ -431,7 +450,7 @@ class Model:
                 if ids:
                     stat['plain_resolved'] += 1
                     for i in ids:
-                        calls.setdefault(i, line)
+                        (prob if lang == 'c' and len(ids) > 1 else calls).setdefault(i, line)
                 else:
                     if lang in ('cs', 'asp') and myc >= 0:   # C#: unqualified call to a method of the class
                         t = self.resolve_method(myc, name)
@@ -519,6 +538,9 @@ class Model:
             for b, l in extra_refs.get(fid, []):
                 if b not in calls:
                     refs.setdefault(b, l)
+            for name, line in fa.get('refs', []):
+                for target in self.functions_named(name, fid):
+                    refs.setdefault(target, line)
             flat = lambda d: [v for k, l in d.items() for v in (k, l)]
             self.C.append(flat(calls))
             self.Q.append(flat(prob))
@@ -542,8 +564,8 @@ class Model:
                 self.CRON.append([hook, fid, line])
             for row in fa.get('inc', []):
                 expr, line, dyn = row[:3]
-                paths = row[3].get('paths') if len(row) > 3 else None
-                self.INCS.append([fid, line, expr, dyn, paths])
+                metadata = row[3] if len(row) > 3 else {}
+                self.INCS.append([fid, line, expr, dyn, metadata.get('paths'), metadata])
         for hook, cbid, cbtxt, owner, line, pri, kind in self.extra_listeners:
             self.HL[hook].append([owner, cbid, cbtxt, line, pri, kind, 0])
 
@@ -600,6 +622,11 @@ class Model:
         """'Class::method' or 'function' -> fid or -1 (for profiles and framework modules)."""
         langs = [lang] if lang else list(self.profiles) or ['php']
         for lg in langs:
+            if lg == 'c':
+                ids = self.func_q[lg].get(name) or self.func_by[lg].get(name)
+                if ids:
+                    return ids[0]
+                continue
             if '::' in name:
                 c, m = name.split('::', 1)
                 ci = self.class_index(c, lang=lg)
