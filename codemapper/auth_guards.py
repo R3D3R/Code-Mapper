@@ -661,10 +661,67 @@ def _read_source(B, rel):
     return source
 
 
+def _bodyless_declaration(B, fid, tokens, source_tokens, source_matches):
+    """Recognize declaration-only methods, without treating a missing body as empty."""
+    fn = B.m.F[fid]
+    language = B.files[fn[1]][3]
+    classes = getattr(B.m, 'classes', [])
+    if language not in ('php', 'cs') or not 0 <= fn[4] < len(classes):
+        return False
+    owner = classes[fn[4]]
+    visibility = getattr(B.m, 'VIS', [])
+    modifiers = visibility[fid].lower().split() if fid < len(visibility) else []
+    if owner[0] != 'interface' and 'abstract' not in modifiers:
+        return False
+    # Confirm the containing type is complete and permits bodyless declarations.
+    positions = [i for i, t in enumerate(source_tokens[:-1])
+                 if t.line == owner[3] and t.v.lower() in ('interface', 'class', 'trait', 'record')
+                 and source_tokens[i + 1].v == owner[1]]
+    if len(positions) != 1:
+        return False
+    type_start = positions[0]
+    opening = next((i for i in range(type_start + 2, len(source_tokens))
+                    if source_tokens[i].v in ('{', ';')), None)
+    if opening is None or source_tokens[opening].v != '{' or opening not in source_matches:
+        return False
+    type_modifiers, cursor = [], type_start - 1
+    while cursor >= 0 and source_tokens[cursor].k == 'id' and source_tokens[cursor].v.lower() in csharp.MODIFIERS | {'readonly'}:
+        type_modifiers.append(source_tokens[cursor].v.lower())
+        cursor -= 1
+    if owner[0] != 'interface' and not (language == 'php' and owner[0] == 'trait') and 'abstract' not in type_modifiers:
+        return False
+    if not source_tokens[opening].line <= fn[2] <= fn[3] <= source_tokens[source_matches[opening]].line:
+        return False
+    matches = csharp.match_brackets(tokens)
+    candidates = []
+    for index, token in enumerate(tokens[:-1]):
+        name_matches = token.v.lower() == fn[0].lower() if language == 'php' else token.v == fn[0]
+        if token.k != 'id' or not name_matches:
+            continue
+        if language == 'php':
+            previous = index - 1
+            if previous >= 0 and tokens[previous].v == '&':
+                previous -= 1
+            if previous < 0 or tokens[previous].v.lower() != 'function':
+                continue
+        param = index + 1
+        if language == 'cs' and tokens[param].v == '<':
+            param = csharp.gen_close(tokens, param)
+        if param >= len(tokens) or tokens[param].v != '(' or param not in matches:
+            continue
+        tail = tokens[matches[param] + 1:]
+        if not tail or tail[0].v not in ((';', ':') if language == 'php' else (';', 'where')):
+            continue
+        terminal = next((t for t in tail if t.k not in ('str', 'chr') and t.v in (';', '{', '}', '=>')), None)
+        if terminal is not None and terminal.v == ';' and terminal.line == fn[3]:
+            candidates.append(index)
+    return len(candidates) == 1
+
+
 def analyze(B):
     """Return source-line requirements and conservative Boolean-return summaries."""
     result = {'regions': {}, 'returns': {}, 'limitations': []}
-    nodes_by_fid = {}
+    nodes_by_fid, declarations = {}, {}
     functions_by_file = {}
     for fid, fn in enumerate(B.m.F):
         functions_by_file.setdefault(fn[1], []).append(fid)
@@ -677,6 +734,7 @@ def analyze(B):
             tree = ast.parse(source, filename=rel) if language == 'py' else None
             definitions = {node.lineno: node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))} if tree else {}
             token_cache = _lex(source, language) if language not in ('py', 'asp') else None
+            token_matches = csharp.match_brackets(token_cache) if token_cache is not None else {}
             for fid in fids:
                 fn = B.m.F[fid]
                 start, end = fn[2], fn[3]
@@ -697,6 +755,11 @@ def analyze(B):
                     nodes = _vb_nodes(text)
                 else:
                     tokens = [t for t in token_cache if start <= t.line <= end]
+                    if fn[0] != '(top-level)' and _bodyless_declaration(B, fid, tokens, token_cache, token_matches):
+                        declarations[fid] = {'predicate': unknown('Authorization implementation is not present: ' + fn[0]),
+                                             'normal': unknown('Authorization implementation is not present: ' + fn[0]),
+                                             'enforces': True, 'subjects': []}
+                        continue
                     nested = [B.m.F[i] for i in fids if i != fid and B.m.F[i][0] != '(top-level)' and
                               start <= B.m.F[i][2] and B.m.F[i][3] <= end and
                               not (fn[0] != '(top-level)' and B.m.F[i][2:4] == fn[2:4] and B.m.F[i][0] == fn[0])]
@@ -741,12 +804,13 @@ def analyze(B):
         subject_args[fid] = subjects
     summaries = {fid: {'predicate': None, 'normal': unknown('Local helper authorization effects are unresolved'),
                        'enforces': True, 'subjects': subject_args[fid]} for fid in nodes_by_fid}
+    summaries.update(declarations)
     tops = {fn[1]: fid for fid, fn in enumerate(B.m.F) if fn[0] == '(top-level)'}
     include_sites = {}
     for row in getattr(B, 'INCLUDES', []):
         include_sites.setdefault(row[0], {}).setdefault(row[1], []).append(row)
     for pass_number in range(4):
-        next_summaries = {}
+        next_summaries = dict(declarations)
         summary_files, helper_cache = {}, {}
         for other, summary in summaries.items():
             summary_files.setdefault(B.m.F[other][1], []).append((other, summary))

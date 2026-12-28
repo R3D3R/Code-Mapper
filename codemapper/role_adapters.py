@@ -7,6 +7,7 @@ import ast
 import json
 import os
 import re
+import xml.etree.ElementTree as ET
 
 from . import yamlish
 
@@ -51,19 +52,60 @@ def _path_matches(pattern, path):
     body = body[:-1] if end else body
     if body.endswith('.*'):
         body, end = body[:-2], False
+
+    def unsupported(prefix):
+        # A top-level alternative or option group can invalidate a literal prefix.
+        if not begin or path.startswith(prefix):
+            return None
+        depth, bracket, escaped = 0, False, False
+        for pos, char in enumerate(body):
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif bracket:
+                bracket = char != ']'
+            elif char == '[':
+                bracket = True
+            elif char == '(':
+                if body[pos:pos + 2] == '(?' and body[pos:pos + 3] != '(?:':
+                    return None
+                depth += 1
+            elif char == ')':
+                depth -= 1
+                if depth < 0:
+                    return None
+            elif char == '|' and depth == 0:
+                return None
+        return False if depth == 0 and not bracket and not escaped else None
+
     literal, i = '', 0
     while i < len(body):
         char = body[i]
         if char == '\\':
             i += 1
             if i >= len(body) or body[i].isalnum():
-                return None
+                return unsupported(literal)
             char = body[i]
         elif char in '.*+?[]{}()|^$':
-            return None
+            # Zero-width repetition may also remove the preceding literal.
+            return unsupported(literal[:-1] if char in '*?{' else literal)
         literal += char
         i += 1
     return path == literal if begin and end else path.startswith(literal) if begin else path.endswith(literal) if end else literal in path
+
+
+def _symfony_attribute(value):
+    """Authentication-state attributes belong to voters, not role membership."""
+    if value in ('PUBLIC_ACCESS', 'IS_AUTHENTICATED_ANONYMOUSLY'):
+        return atom('true')
+    if value in ('IS_AUTHENTICATED', 'IS_AUTHENTICATED_REMEMBERED'):
+        return atom('authenticated')
+    if value in ('IS_AUTHENTICATED_FULLY', 'IS_REMEMBERED'):
+        return combine('all', [atom('authenticated'), atom('context', 'Symfony authentication state: ' + value)])
+    if isinstance(value, str) and value.startswith('ROLE_'):
+        return atom('role', value)
+    return atom('unknown', 'Symfony authorization attribute: ' + value if isinstance(value, str) else 'Unresolved Symfony authorization attribute')
 
 
 def _clean(text):
@@ -193,6 +235,24 @@ def _sql_rows(text, suffix):
             pos = end
 
 
+def _source_priority(path):
+    """Reserve the bounded read budget for authorization declarations first."""
+    path = path.lower()
+    name = path.rsplit('/', 1)[-1]
+    if (name in {'mainconfigschema.php', 'localsettings.php', 'defaultsettings.php', 'authgroups.php',
+                 'security.yaml', 'security.yml', 'security.php', 'security.xml', 'schema_data.sql',
+                 'composer.json', 'composer.lock', 'extension.json', 'rbac.php', 'roles.py',
+                 'permissions.py', 'program.cs', 'startup.cs', 'appsettings.json'} or
+            re.fullmatch(r'user\.role\..+\.ya?ml', name) or path == 'db/access.php' or path.endswith('/db/access.php') or
+            re.fullmatch(r'install(?:-dev)?/data/xml/(profile|authorization_role|access)\.xml', path) or
+            path.endswith(('wp-admin/includes/schema.php', 'installation/sql/mysql/base.sql'))):
+        return 0
+    if (name.endswith('.sql') or re.search(r'(^|/)(config|settings|fixtures|seeds?|seeders|migrations)(/|\.)', path) or
+            re.search(r'(?:role|permission|authorization|authgroup|rbac)', name)):
+        return 1
+    return 2
+
+
 class Collector:
     def __init__(self, build, framework):
         self.B, self.framework = build, framework
@@ -201,25 +261,43 @@ class Collector:
         self.scope = framework + ':' + self.prefix.rstrip('/')
         self.roles, self.limits, self.configs, self.policies = {}, [], {}, {}
         self.sources = {}
-        total = 0
-        for path in sorted(build.source_paths):
-            if not path.startswith(self.prefix) or not path.lower().endswith(('.php', '.py', '.cs', '.json', '.yml', '.yaml', '.xml', '.sql', '.config')):
+        total, budget_warning = 0, False
+        for path in sorted(build.source_paths, key=lambda p: (_source_priority(p[len(self.prefix):]), p)):
+            supported = (path.lower().endswith(('.php', '.py', '.cs', '.json', '.yml', '.yaml', '.xml', '.sql', '.config')) or
+                         path.rsplit('/', 1)[-1] == 'composer.lock')
+            if not path.startswith(self.prefix) or not supported:
                 continue
             if re.search(r'(^|/)(tests?|node_modules|\.git)/', path[len(self.prefix):], re.I):
                 continue
             full = os.path.join(os.path.realpath(build.root), path)
             if os.path.realpath(full) != full or not os.path.isfile(full):
                 continue
-            if total >= MAX_TOTAL:
-                self.limits.append('Role declaration scan reached its retained-source budget; additional declarations are unknown.')
+            remaining = MAX_TOTAL - total
+            if remaining <= 0:
+                if not budget_warning:
+                    self.limits.append('Role declaration scan reached its retained-source budget; additional declarations are unknown.')
                 break
             try:
+                size = os.path.getsize(full)
+                if size > MAX_FILE:
+                    self.limits.append('Role declarations skipped oversized file: ' + path)
+                    continue
+                if size > remaining:
+                    if not budget_warning:
+                        self.limits.append('Role declaration scan reached its retained-source budget; additional declarations are unknown.')
+                        budget_warning = True
+                    continue
                 with open(full, 'rb') as handle:
-                    raw = handle.read(MAX_FILE + 1)
+                    raw = handle.read(min(MAX_FILE, remaining) + 1)
             except OSError:
                 continue
             if len(raw) > MAX_FILE:
                 self.limits.append('Role declarations skipped oversized file: ' + path)
+                continue
+            if len(raw) > remaining:
+                if not budget_warning:
+                    self.limits.append('Role declaration scan reached its retained-source budget; additional declarations are unknown.')
+                    budget_warning = True
                 continue
             total += len(raw)
             self.sources[path] = raw.decode('utf-8', 'replace')
@@ -227,9 +305,10 @@ class Collector:
     def add(self, name, permissions=(), denied=(), memberships=(), source='application', complete=False, path='', line=1, detail='Role declaration'):
         if not isinstance(name, str) or not name or len(name) > 160:
             return
-        anonymous = ((self.framework == 'drupal' and name == 'anonymous') or
-                     (self.framework == 'mediawiki' and name == '*'))
-        auth = None if self.framework == 'joomla' and source == 'default' and name in ('Public', 'Guest') else not anonymous
+        anonymous = self.framework == 'drupal' and name == 'anonymous'
+        shared_group = ((self.framework == 'joomla' and source == 'default' and name in ('Public', 'Guest')) or
+                        (self.framework == 'mediawiki' and name == '*'))
+        auth = None if shared_group else not anonymous
         row = self.roles.setdefault(name, {'id': self.scope + ':' + name, 'label': name, 'scope': self.scope,
             'roles': [name], 'permissions': [], 'denied': [], 'authenticated': auth,
             'complete': False, 'source': source, 'evidence': []})
@@ -326,6 +405,7 @@ class Collector:
         self.limits.append('Joomla component/item assets, viewing levels and Super User exceptions require the selected resource and effective deployment rules.')
 
     def roles_drupal(self):
+        declarations = {}
         for path, source in self.sources.items():
             if not re.search(r'user\.role\.[^/]+\.ya?ml$', path):
                 continue
@@ -337,11 +417,26 @@ class Collector:
                 perms = _strings(data.get('permissions', []))
                 if data.get('is_admin') is True:
                     perms.append('*')
-                default = '/config/install/' in path
+                default = bool(re.search(r'(^|/)(?:profiles|recipes)/|(^|/)config/(?:install|optional)/', path))
                 literal_permissions = isinstance(data.get('permissions', []), list) and not re.search(r'(^|\s)[&*!][\w]', source)
-                self.add(name, perms, source='default' if default else 'application', complete=literal_permissions, path=path,
-                         detail='Literal role configuration; effective active configuration may differ')
-                self.roles[name]['label'] = str(data.get('label') or name)
+                declarations.setdefault(name, []).append((path, data.get('label') or name, sorted(set(perms)), literal_permissions, default))
+        for name, rows in declarations.items():
+            active = [row for row in rows if not row[4]]
+            selected = active or rows
+            signatures = {(tuple(row[2]), row[3]) for row in selected}
+            known = bool(active) and len(signatures) == 1
+            # Installation profiles and recipes are alternatives, not deployed role grants.
+            permissions = selected[0][2] if known else []
+            complete = selected[0][3] if known else False
+            for path, _label, _perms, _literal, default in rows:
+                self.add(name, permissions, source='default' if default else 'application', complete=complete, path=path,
+                         detail=('Installation/profile/recipe candidate; permissions require deployed configuration'
+                                 if default else 'Literal role configuration; effective active configuration may differ'))
+            self.roles[name]['label'] = str(selected[0][1])
+            if not active:
+                self.limits.append('Drupal role ' + name + ' has only installation/profile/recipe candidates; its permission catalogue is unknown until deployment configuration or a role snapshot is supplied.')
+            elif not known:
+                self.limits.append('Conflicting Drupal role configurations for ' + name + '; grants and completeness are unresolved until a deployment role snapshot is supplied.')
 
     def roles_symfony(self):
         hierarchy = {}
@@ -484,6 +579,21 @@ class Collector:
         self.limits.append('ASP.NET custom handlers, authentication schemes, fallback policies and claims transformations can add runtime requirements.')
 
     def roles_mediawiki(self):
+        path = self.prefix + 'includes/MainConfigSchema.php'
+        source = self.sources.get(path, '')
+        text = _clean(source)
+        for match in re.finditer(r'\bpublic\s+const\s+(GroupPermissions|RevokePermissions)\s*=\s*\[', text):
+            body, end = _balanced(text, match.end() - 1)
+            config = _literal('[' + body + ']') if end > match.end() else UNKNOWN
+            groups = config.get('default', {}) if isinstance(config, dict) else {}
+            for name, permissions in groups.items() if isinstance(groups, dict) else []:
+                if isinstance(permissions, dict):
+                    values = [key for key, value in permissions.items() if value is True]
+                    self.add(name, values if match[1] == 'GroupPermissions' else [],
+                             values if match[1] == 'RevokePermissions' else [], source='default',
+                             **self.location(path, source, match.start()),
+                             detail='MediaWiki core configuration defaults; deployed configuration and hooks may differ')
+        removed = set()  # A false group grant removes that grant, not other groups' rights.
         for path, source in self.sources.items():
             if path.endswith('.json'):
                 try:
@@ -495,14 +605,21 @@ class Collector:
                     if isinstance(permissions, dict):
                         self.add(name, [k for k, v in permissions.items() if v is True], path=path,
                                  detail='MediaWiki extension group defaults')
+                        removed.update((name, key) for key, value in permissions.items() if value is not True)
             if not path.endswith('.php'):
                 continue
             text = _clean(source)
-            for match in re.finditer(r'''\$wg(GroupPermissions|RevokePermissions)\s*\[\s*(['"])([^'"]+)\2\s*\]\s*\[\s*(['"])([^'"]+)\4\s*\]\s*=\s*(true|false)\b''', text, re.I):
-                revoke = match.group(1) == 'RevokePermissions' and match.group(6).lower() == 'true'
-                grant = match.group(1) == 'GroupPermissions' and match.group(6).lower() == 'true'
+            for match in re.finditer(r'''\$wg(GroupPermissions|RevokePermissions)\s*\[\s*(['"])([^'"]+)\2\s*\]\s*\[\s*(['"])([^'"]+)\4\s*\]\s*=\s*([^;]+);''', text, re.I):
+                value = _literal(match.group(6))
+                revoke = match.group(1) == 'RevokePermissions' and value is True
+                grant = match.group(1) == 'GroupPermissions' and value is True
                 self.add(match.group(3), [match.group(5)] if grant else [], [match.group(5)] if revoke else [],
                          **self.location(path, source, match.start()), detail='MediaWiki group grant/revocation declaration')
+                if match.group(1) == 'GroupPermissions' and not grant:
+                    removed.add((match.group(3), match.group(5)))
+        for name, permission in removed:
+            if name in self.roles:
+                self.roles[name]['permissions'] = [p for p in self.roles[name]['permissions'] if p != permission]
         self.limits.append('MediaWiki automatic groups, hooks and page restrictions require deployment and page context.')
 
     def roles_moodle(self):
@@ -542,17 +659,31 @@ class Collector:
         self.limits.append('Moodle capabilities are evaluated in a context hierarchy; course/activity assignments and prohibitions are not inferred from archetypes.')
 
     def roles_phpbb(self):
-        options, roles, data = {}, {}, []
+        options, role_names, roles, data = {}, {}, [], []
         for path, source in self.sources.items():
             if not path.endswith('.sql'):
                 continue
-            options.update({r.get('auth_option_id'): r.get('auth_option') for r, _ in _sql_rows(source, 'acl_options')})
-            roles.update({r.get('role_id'): (r.get('role_name'), path, pos) for r, pos in _sql_rows(source, 'acl_roles')})
+            for row, _ in _sql_rows(source, 'acl_options'):
+                if type(row.get('auth_option_id')) is int and isinstance(row.get('auth_option'), str):
+                    options.setdefault(row['auth_option_id'], set()).add(row['auth_option'])
+            for row, pos in _sql_rows(source, 'acl_roles'):
+                rid, name = row.get('role_id'), row.get('role_name')
+                roles.append((rid, name, path, pos))
+                if type(rid) is int and isinstance(name, str):
+                    role_names.setdefault(rid, set()).add(name)
             data.extend(r for r, _ in _sql_rows(source, 'acl_roles_data'))
-        for rid, (name, path, pos) in roles.items():
-            permissions = [options.get(row.get('auth_option_id')) for row in data if row.get('role_id') == rid and row.get('auth_setting') == 1]
-            self.add(name, [x for x in permissions if isinstance(x, str)], source='default',
+        for rid, name, path, pos in roles:
+            permissions = []
+            # INSERT order does not establish auto-generated IDs in a deployment.
+            if type(rid) is int and len(role_names.get(rid, ())) == 1:
+                for row in data:
+                    names = options.get(row.get('auth_option_id'), ())
+                    if row.get('role_id') == rid and row.get('auth_setting') == 1 and len(names) == 1:
+                        permissions.extend(names)
+            self.add(name, permissions, source='default',
                      **self.location(path, self.sources[path], pos), detail='phpBB permission-role template; user/group and forum assignment is unknown')
+        if any(type(rid) is not int for rid, _, _, _ in roles):
+            self.limits.append('phpBB role templates without explicit IDs are retained by name; auto-generated IDs and INSERT SELECT grant assignments are unresolved.')
         self.limits.append('phpBB ACL templates are not user groups; effective group/user ACLs, NEVER settings, founder status and forum scope require a deployment snapshot.')
 
     def roles_magento(self):
@@ -584,9 +715,56 @@ class Collector:
         self.limits.append('OpenCart deployed user-group JSON permissions may differ from installation or seed data.')
 
     def roles_prestashop(self):
+        # Installer XML IDs are symbolic references, not database row numbers.
+        for directory in ('install-dev/data/xml/', 'install/data/xml/'):
+            base = self.prefix + directory
+            if base + 'profile.xml' not in self.sources:
+                continue
+            documents = {}
+            for kind in ('profile', 'authorization_role', 'access'):
+                path = base + kind + '.xml'
+                source = self.sources.get(path, '')
+                if not source:
+                    continue
+                if re.search(r'<!\s*(?:DOCTYPE|ENTITY)\b', source, re.I):
+                    self.limits.append('PrestaShop installer XML with a DTD/entity declaration was skipped: ' + path)
+                    continue
+                try:
+                    root = ET.fromstring(source)
+                except ET.ParseError:
+                    self.limits.append('Unsupported PrestaShop installer XML: ' + path)
+                    continue
+                if root.tag == 'entity_' + kind:
+                    documents[kind] = root.findall('./entities/' + kind)
+            resources = {}
+            for node in documents.get('authorization_role', []):
+                key, slug = node.get('id'), node.get('slug')
+                if key and slug:
+                    resources.setdefault(key, set()).add(slug)
+            profiles = documents.get('profile', [])
+            names = {}
+            for node in profiles:
+                key, name = node.get('id'), (node.findtext('name') or '').strip()
+                if key and name:
+                    names.setdefault(key, set()).add(name)
+            for node in profiles:
+                key, name = node.get('id'), (node.findtext('name') or '').strip()
+                permissions = []
+                if key and len(names.get(key, ())) == 1:
+                    for row in documents.get('access', []):
+                        slugs = resources.get(row.get('id_authorization_role'), ())
+                        if row.get('id_profile') == key and len(slugs) == 1:
+                            permissions.extend(slugs)
+                self.add(name, permissions, source='default', path=base + 'profile.xml',
+                         detail='PrestaShop base installer profile; deployed employee permissions may differ')
+                if permissions:
+                    for kind in ('authorization_role', 'access'):
+                        self.add(name, source='default', path=base + kind + '.xml',
+                                 detail='Literal installer profile/authorization-role IDs joined within this base dataset')
+            break  # Alternative installer datasets must not widen the selected defaults.
         profiles, resources, access = {}, {}, []
         for path, source in self.sources.items():
-            if not path.endswith('.sql'):
+            if not path.endswith('.sql') or re.match(r'install(?:-dev)?/fixtures/', path[len(self.prefix):]):
                 continue
             for table in ('profile', 'profile_lang'):
                 for row, pos in _sql_rows(source, table):
@@ -595,9 +773,11 @@ class Collector:
             resources.update({r.get('id_authorization_role'): r.get('slug') for r, _ in _sql_rows(source, 'authorization_role')})
             access.extend(r for r, _ in _sql_rows(source, 'access'))
         for pid, (name, path, pos) in profiles.items():
-            permissions = [resources.get(r.get('id_authorization_role')) for r in access if r.get('id_profile') == pid]
+            permissions = [resources.get(r.get('id_authorization_role')) for r in access
+                           if isinstance(pid, (str, int)) and r.get('id_profile') == pid and isinstance(r.get('id_authorization_role'), (str, int))]
             self.add(name, [x for x in permissions if isinstance(x, str)], **self.location(path, self.sources[path], pos), detail='PrestaShop employee profile and declared authorization roles')
         self.limits.append('PrestaShop employee profiles, shop context and module/tab permissions can be changed in the database.')
+        self.limits.append('PrestaShop optional installer fixtures are not merged with base XML defaults; unresolved symbolic IDs do not grant permissions.')
 
     def roles_yii(self):
         for path, source in self.sources.items():
@@ -651,7 +831,8 @@ class Collector:
         route = self.B.routes[entry[11]] if 0 <= entry[11] < len(self.B.routes) else {}
         fid = entry[3]
         attrs = list(route.get('attrs') or [])
-        if fid >= 0:
+        scoped_attrs = self.framework in ('flask', 'fastapi') and route.get('attrs_complete') is True
+        if fid >= 0 and not scoped_attrs:
             attrs += list(self.B.m.ATTRS[fid])
         text = str(entry[7] or '') + ' ' + ' '.join(attrs)
         method = entry[2] or route.get('methods', '')
@@ -701,10 +882,18 @@ class Collector:
             if requirements:
                 return combine('all', requirements)
         if framework == 'aspnet':
+            custom = []
+            for attribute in attrs:
+                match = re.match(r'(?:[\w]+\.)*(\w+)\s*(?:\(|$)', attribute.strip())
+                name = match.group(1) if match else ''
+                if (name not in ('Authorize', 'AuthorizeAttribute', 'AllowAnonymous', 'AllowAnonymousAttribute')
+                        and re.search(r'Authoriz|Permission|Access|Authenticat|Policy', name)):
+                    custom.append(atom('unknown', 'Custom ASP.NET authorization attribute: ' + name))
             if re.search(r'\bAllowAnonymous\b', text):
-                return atom('true')
+                # AllowAnonymous bypasses standard authorization, not arbitrary custom filters.
+                return combine('all', custom) if custom else atom('true')
             requirements = []
-            for _, args, _, _ in _calls(text, ['Authorize', 'RequireAuthorization']):
+            for _, args, _, _ in _calls(text, ['Authorize', 'AuthorizeAttribute', 'RequireAuthorization']):
                 if not args or args == ['']:
                     requirements.append(atom('authenticated'))
                 # Named roles, policies and schemes on one attribute all apply.
@@ -720,9 +909,12 @@ class Collector:
                     else:
                         requirements.append(atom('unknown', 'Unresolved ASP.NET authorization arguments'))
             if requirements:
-                return combine('all', [atom('authenticated')] + requirements)
-            if 'Authorize' in text:
-                return atom('authenticated') if 'fallback' not in text else atom('unknown', 'ASP.NET global/fallback policy')
+                return combine('all', [atom('authenticated')] + requirements + custom)
+            if re.search(r'\bAuthorize(?:Attribute)?\b', text):
+                standard = atom('authenticated') if 'fallback' not in text else atom('unknown', 'ASP.NET global/fallback policy')
+                return combine('all', [standard] + custom)
+            if custom:
+                return combine('all', custom)
         if framework in ('django', 'flask', 'fastapi'):
             permission_specs = [arg for _, args, _, _ in _calls(text, ['permission_classes']) for arg in args]
             permission_specs += re.findall(r'permission_classes\s*=\s*([\[(][^\])]*[\])])', text)
@@ -764,7 +956,7 @@ class Collector:
             requirements = []
             for _, args, _, _ in _calls(text, ['IsGranted']):
                 value = _literal(args[0]) if args else UNKNOWN
-                requirements.append(atom('role', value) if isinstance(value, str) and value.startswith('ROLE_') else atom('context', 'Symfony voter: ' + str(value) if value is not UNKNOWN else 'Symfony voter'))
+                requirements.append(_symfony_attribute(value))
             selected = False
             if sum(bool(c.get('access_control')) for c in self.configs.values()) > 1:
                 return combine('all', requirements + [atom('unknown', 'Multiple Symfony security configurations require an environment selection')])
@@ -785,8 +977,8 @@ class Collector:
                     methods = _strings(rule.get('methods', []))
                     if methods and method and method not in methods:
                         continue
-                    roles = _strings(rule.get('roles', []))
-                    requirements.append(combine('any', [atom('true') if role == 'PUBLIC_ACCESS' else atom('role', role) for role in roles]) if roles else atom('unknown', 'Symfony access rule without literal roles'))
+                    roles = _strings(rule.get('roles', rule.get('role', [])))
+                    requirements.append(combine('any', [_symfony_attribute(role) for role in roles]) if roles else atom('unknown', 'Symfony access rule without literal roles'))
                     selected = True
                     break
                 if selected:

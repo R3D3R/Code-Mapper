@@ -10,7 +10,7 @@ const html = fs.readFileSync(file, 'utf8');
 const data = html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)[1];
 let code = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const k = code.lastIndexOf('})();');
-code = code.slice(0, k) + 'globalThis.__T = {F, D, CL, FILES, EN, TABS, search, pathTo, renderPath, GATES, ROLES, CONN, AUTHQ, openAuthPath, go, main, findEntries, openFn, openFlow, openRoute, openHook, openFile, openClass, openLink, byKey, fnKey, noLoginSurface, EXPORTS, capInfo, clientSide, fnName, LINK: () => LINK};\n' + code.slice(k);
+code = code.slice(0, k) + 'globalThis.__T = {F, D, CL, FILES, EN, TABS, search, pathTo, renderPath, GATES, ROLES, CONN, AUTHQ, authCoverage, openAuthPath, go, main, findEntries, openFn, openFlow, openRoute, openHook, openFile, openClass, openLink, byKey, fnKey, noLoginSurface, EXPORTS, capInfo, clientSide, fnName, LINK: () => LINK};\n' + code.slice(k);
 
 class Node {}
 class Txt extends Node { constructor(s) { super(); this.t = s; this.children = []; } get textContent() { return this.t; } }
@@ -73,6 +73,29 @@ step('permission annotations do not invent a privilege ladder', () => {
     const info = T.capInfo('current_user_can', JSON.stringify(name));
     if (info && /administrator-level|Editor\+|nobody/.test(info[1])) throw new Error('Permission hint invents role access: ' + info[1]);
   }
+});
+step('coverage notices stay grouped and reveal every original source detail on demand', () => {
+  const path = T.FILES.length ? T.FILES[0][0] : 'app/first.php';
+  const limitations = Array.from({length:250}, (_, i) => 'Authorization coverage incomplete in ' + (i ? 'app/file' + i + '.php' : path) + ': Function body has no supported block');
+  limitations.push('Authorization evidence abbreviated in app/handler.php:42; access conditions are retained.',
+    'wordpress: WordPress meta capabilities remain object-dependent; role defaults do not resolve map_meta_cap filters or deployed user overrides.');
+  const panel = T.authCoverage({roles:[{source:'default'},{source:'builtin'},{source:'snapshot'}], coverage:[{framework:'example',scope:'example:app',status:'static',roles:1,detail:'Original coverage detail'}],limitations});
+  if (!panel.textContent.includes('Runtime access has not been verified') || !panel.textContent.includes('250 notices in 1 group') || !panel.textContent.includes('Original coverage detail') || !panel.textContent.includes('supplied role snapshots')) throw new Error('Coverage summary lost status or counts');
+  if (panel.textContent.includes(limitations[0])) throw new Error('Source detail was rendered before expansion');
+  const group = descendants(panel).find(n => n.tagName === 'details' && n.children[0].textContent === 'Function body has no supported block — 250 notices');
+  group.open = true; group.on.toggle();
+  if (!panel.textContent.includes(limitations[0]) || panel.textContent.includes(limitations[100])) throw new Error('First detail page did not contain exactly 100 notices');
+  if (T.FILES.length && !descendants(group).some(n => n.tagName === 'button' && n.textContent === path && n.on.click)) throw new Error('Source location is not clickable');
+  for (let page = 0; page < 2; page++){
+    const more = descendants(group).find(n => n.tagName === 'button' && n.textContent.startsWith('Show next '));
+    if (!more) throw new Error('Remaining notices are inaccessible');
+    more.on.click();
+  }
+  if (!limitations.slice(0,250).every(message => panel.textContent.includes(message))) throw new Error('Original notice was lost while grouping');
+  if (descendants(group).some(n => n.tagName === 'button' && n.textContent.startsWith('Show next '))) throw new Error('Pagination did not finish');
+  const evidence = descendants(panel).find(n => n.tagName === 'details' && n.children[0].textContent.startsWith('Repeated evidence abbreviated;'));
+  evidence.open = true; evidence.on.toggle();
+  if (!evidence.textContent.includes('app/handler.php:42') || !evidence.textContent.includes(limitations[250])) throw new Error('Evidence abbreviation lost its original line or meaning');
 });
 const pick = (n, max) => { if (full || n <= max) return [...Array(n).keys()]; const out = []; for (let i = 0; i < max; i++) out.push(Math.floor(i * n / max)); return out; };
 step('open functions', () => { pick(F.length, 3000).forEach(i => T.openFn(i)); });

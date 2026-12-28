@@ -89,6 +89,131 @@ class AdapterTests(unittest.TestCase):
         self.assertIn('core.login.site', editor['permissions'])
         self.assertEqual(set(editor['roles']), {'Public', 'Writer', 'Editor'})
 
+    def test_phpbb_auto_id_role_rows_remain_distinct_without_invented_grants(self):
+        source = """INSERT INTO phpbb_acl_roles (role_name, role_description, role_type, role_order) VALUES
+('ROLE_ADMIN_STANDARD', 'Admin template', 'a_', 1),
+('ROLE_USER_STANDARD', 'User template', 'u_', 1);
+INSERT INTO phpbb_acl_roles (role_name, role_description, role_type, role_order) VALUES ('ROLE_FORUM_NEW_MEMBER', 'Forum template', 'f_', 10);
+INSERT INTO phpbb_acl_options (auth_option, is_global) VALUES ('a_board', 1);
+INSERT INTO phpbb_acl_roles_data (role_id, auth_option_id, auth_setting) VALUES (1, 1, 1);
+INSERT INTO phpbb_acl_roles_data (auth_setting) VALUES (1);
+"""
+        result = collect(self.build('phpbb', {'install/schemas/schema_data.sql': source}))
+        self.assertEqual({row['label'] for row in result['roles']}, {'ROLE_ADMIN_STANDARD', 'ROLE_USER_STANDARD', 'ROLE_FORUM_NEW_MEMBER'})
+        for row in result['roles']:
+            self.assertEqual(row['permissions'], [])
+            self.assertFalse(row['complete'])
+            self.assertEqual(row['source'], 'default')
+            self.assertEqual(row['evidence'][0]['path'], 'install/schemas/schema_data.sql')
+            self.assertGreater(row['evidence'][0]['line'], 0)
+        self.assertTrue(any('without explicit IDs' in limit for limit in result['limitations']))
+
+    def test_phpbb_explicit_ids_join_only_matching_role_and_permission(self):
+        source = """INSERT INTO phpbb_acl_roles (role_id, role_name) VALUES (10, 'ROLE_ADMIN_STANDARD'), (20, 'ROLE_USER_STANDARD');
+INSERT INTO phpbb_acl_options (auth_option_id, auth_option) VALUES (40, 'a_board'), (50, 'u_readpm');
+INSERT INTO phpbb_acl_options (auth_option) VALUES ('unresolved_option');
+INSERT INTO phpbb_acl_roles_data (role_id, auth_option_id, auth_setting) VALUES (10, 40, 1), (20, 50, 1), (20, 40, 0);
+INSERT INTO phpbb_acl_roles_data (role_id, auth_setting) VALUES (20, 1);
+"""
+        rows = {row['label']: row for row in collect(self.build('phpbb', {'install/schema.sql': source}))['roles']}
+        self.assertEqual(rows['ROLE_ADMIN_STANDARD']['permissions'], ['a_board'])
+        self.assertEqual(rows['ROLE_USER_STANDARD']['permissions'], ['u_readpm'])
+
+    def test_mediawiki_modern_schema_defaults_keep_runtime_provenance(self):
+        source = """<?php namespace MediaWiki;
+class MainConfigSchema {
+    public const GroupPermissions = [
+        'type' => 'map', 'mergeStrategy' => 'array_plus_2d',
+        'default' => ['*' => ['read' => true], 'user' => ['upload' => true],
+            'sysop' => ['delete' => true, 'disabled' => false, 'dynamic' => RUNTIME_PERMISSION]],
+    ];
+    public const RevokePermissions = ['default' => ['restricted' => ['upload' => true]], 'type' => 'map'];
+}
+"""
+        rows = {row['label']: row for row in collect(self.build('mediawiki', {'includes/MainConfigSchema.php': source}))['roles']}
+        self.assertEqual(rows['sysop']['permissions'], ['delete'])
+        self.assertEqual(rows['restricted']['denied'], ['upload'])
+        self.assertIsNone(rows['*']['authenticated'])
+        for row in rows.values():
+            self.assertEqual(row['source'], 'default')
+            self.assertFalse(row['complete'])
+            self.assertEqual(row['evidence'][0]['line'], 3 if row['label'] != 'restricted' else 8)
+
+    def test_mediawiki_configuration_can_remove_schema_default_without_global_deny(self):
+        schema = "<?php public const GroupPermissions = ['default' => ['sysop' => ['delete'=>true, 'protect'=>true, 'read'=>true]]];"
+        settings = "<?php $wgGroupPermissions['sysop']['delete'] = false; $wgGroupPermissions['sysop']['protect'] = $runtime; $wgRevokePermissions['sysop']['read'] = true;"
+        result = collect(self.build('mediawiki', {'includes/MainConfigSchema.php': schema, 'LocalSettings.php': settings}))
+        sysop = next(row for row in result['roles'] if row['label'] == 'sysop')
+        self.assertEqual(sysop['permissions'], [])
+        self.assertEqual(sysop['denied'], ['read'])
+
+    @staticmethod
+    def prestashop_xml_sources():
+        base = 'install-dev/data/xml/'
+        return {
+            base + 'profile.xml': '<entity_profile><fields id="name" class="Profile" sql="a.id_profile = 1"/><entities><profile id="SuperAdmin"><name>SuperAdmin</name></profile><profile id="editor"><name>Editor</name></profile></entities></entity_profile>',
+            base + 'authorization_role.xml': '<entity_authorization_role><entities><authorization_role id="TAB_READ" slug="ROLE_MOD_TAB_READ"/><authorization_role id="TAB_WRITE" slug="ROLE_MOD_TAB_WRITE"/></entities></entity_authorization_role>',
+            base + 'access.xml': '<entity_access><entities><access id_profile="SuperAdmin" id_authorization_role="TAB_READ"/><access id_profile="editor" id_authorization_role="TAB_WRITE"/><access id_profile="unknown" id_authorization_role="TAB_WRITE"/><access id_profile="SuperAdmin" id_authorization_role="unknown"/></entities></entity_access>',
+        }
+
+    def test_prestashop_installer_xml_joins_literal_ids_with_default_provenance(self):
+        sources = self.prestashop_xml_sources()
+        rows = {row['label']: row for row in collect(self.build('prestashop', sources))['roles']}
+        self.assertEqual(rows['SuperAdmin']['permissions'], ['ROLE_MOD_TAB_READ'])
+        self.assertEqual(rows['Editor']['permissions'], ['ROLE_MOD_TAB_WRITE'])
+        for row in rows.values():
+            self.assertEqual(row['source'], 'default')
+            self.assertFalse(row['complete'])
+            self.assertEqual({e['path'] for e in row['evidence']}, set(sources))
+
+    def test_prestashop_excluded_xml_join_metadata_cannot_supply_grants(self):
+        for excluded in ('profile', 'authorization_role', 'access'):
+            with self.subTest(excluded=excluded):
+                build = self.build('prestashop', self.prestashop_xml_sources())
+                build.source_paths.remove('install-dev/data/xml/' + excluded + '.xml')
+                rows = collect(build)['roles']
+                self.assertFalse(any(row['permissions'] for row in rows))
+                if excluded == 'profile':
+                    self.assertEqual(rows, [])
+
+    def test_prestashop_optional_fixture_dataset_does_not_widen_base_permissions(self):
+        sources = self.prestashop_xml_sources()
+        sources.update({path.replace('install-dev/data/xml/', 'install-dev/fixtures/fashion/data/xml/'): text.replace('ROLE_MOD_TAB_READ', 'FASHION_ONLY')
+                        for path, text in self.prestashop_xml_sources().items()})
+        sources['install-dev/fixtures/fashion/roles.sql'] = "INSERT INTO ps_profile_lang (id_profile,name) VALUES (9,'FashionAdmin');"
+        rows = {row['label']: row for row in collect(self.build('prestashop', sources))['roles']}
+        self.assertEqual(set(rows), {'SuperAdmin', 'Editor'})
+        self.assertEqual(rows['SuperAdmin']['permissions'], ['ROLE_MOD_TAB_READ'])
+
+    def test_prestashop_missing_symbolic_ids_are_not_assigned_implicit_values(self):
+        sources = self.prestashop_xml_sources()
+        sources['install-dev/data/xml/profile.xml'] = '<entity_profile><entities><profile><name>SuperAdmin</name></profile></entities></entity_profile>'
+        sources['install-dev/data/xml/authorization_role.xml'] = '<entity_authorization_role><entities><authorization_role slug="ROLE_MOD_TAB_WRITE"/></entities></entity_authorization_role>'
+        sources['install-dev/data/xml/access.xml'] = '<entity_access><entities><access/><access id_profile="1" id_authorization_role="1"/></entities></entity_access>'
+        rows = collect(self.build('prestashop', sources))['roles']
+        self.assertEqual([row['label'] for row in rows], ['SuperAdmin'])
+        self.assertEqual(rows[0]['permissions'], [])
+
+    def test_prestashop_xml_dtd_entities_are_rejected_before_parsing(self):
+        sources = self.prestashop_xml_sources()
+        sources['install-dev/data/xml/profile.xml'] = '<!DOCTYPE entity_profile [<!ENTITY remote SYSTEM "file:///not-read">]><entity_profile><entities><profile id="p"><name>&remote;</name></profile></entities></entity_profile>'
+        result = collect(self.build('prestashop', sources))
+        self.assertEqual(result['roles'], [])
+        self.assertTrue(any('DTD/entity' in item for item in result['limitations']))
+
+    def test_prestashop_three_metadata_files_fit_before_general_source_budget(self):
+        sources = self.prestashop_xml_sources()
+        budget = sum(len(source.encode()) for source in sources.values())
+        sources['a-large.php'] = '<?php\n' + ' ' * budget
+        build = self.build('prestashop', sources)
+        with mock.patch('codemapper.role_adapters.MAX_TOTAL', budget):
+            collector = Collector(build, 'prestashop')
+            rows = collector.collect()
+        self.assertEqual(sum(len(source.encode()) for source in collector.sources.values()), budget)
+        self.assertNotIn('a-large.php', collector.sources)
+        self.assertEqual(next(row['permissions'] for row in rows if row['label'] == 'SuperAdmin'), ['ROLE_MOD_TAB_READ'])
+        self.assertTrue(any('retained-source budget' in item for item in collector.limits))
+
     def test_wordpress_comments_strings_and_dynamic_arguments_do_not_create_roles(self):
         source = '''<?php
 // add_role('commented', 'Comment', ['edit'=>true]);
@@ -115,6 +240,47 @@ add_role('real', 'Real', ['edit'=>true]);
         self.assertEqual(expr['op'], 'all')
         self.assertEqual(expr['args'][0]['op'], 'any')
         self.assertEqual(expr['args'][1]['op'], 'all')
+
+    def test_drupal_install_profiles_and_recipes_do_not_union_runtime_grants(self):
+        sources = {
+            'core/modules/user/config/install/user.role.authenticated.yml': 'id: authenticated\npermissions: []\n',
+            'core/profiles/standard/config/install/user.role.authenticated.yml': 'id: authenticated\npermissions: [delete own files]\n',
+            'core/profiles/demo_umami/config/install/user.role.authenticated.yml': 'id: authenticated\npermissions: [view media]\n',
+            'core/recipes/administrator_role/config/user.role.administrator.yml': 'id: administrator\nis_admin: true\npermissions: []\n',
+        }
+        result = collect(self.build('drupal', sources))
+        rows = {row['label']: row for row in result['roles']}
+        self.assertEqual(set(rows), {'authenticated', 'administrator'})
+        for row in rows.values():
+            self.assertEqual(row['permissions'], [])
+            self.assertFalse(row['complete'])
+            self.assertEqual(row['source'], 'default')
+        self.assertEqual(len(rows['authenticated']['evidence']), 3)
+        self.assertTrue(any('permission catalogue is unknown' in item for item in result['limitations']))
+
+    def test_drupal_export_takes_precedence_over_installation_candidates(self):
+        sources = {'core/recipes/administrator_role/config/user.role.editor.yml': 'id: editor\nis_admin: true\npermissions: []\n',
+                   'config/sync/user.role.editor.yml': 'id: editor\nlabel: Editor\npermissions: [edit own docs]\n'}
+        row = collect(self.build('drupal', sources))['roles'][0]
+        self.assertEqual(row['permissions'], ['edit own docs'])
+        self.assertTrue(row['complete'])
+        self.assertEqual(row['source'], 'application')
+
+    def test_drupal_conflicting_application_exports_remain_incomplete(self):
+        sources = {'config/sync/user.role.editor.yml': 'id: editor\npermissions: [edit own docs]\n',
+                   'sites/other/config/sync/user.role.editor.yml': 'id: editor\nis_admin: true\npermissions: []\n'}
+        result = collect(self.build('drupal', sources))
+        row = result['roles'][0]
+        self.assertEqual(row['permissions'], [])
+        self.assertFalse(row['complete'])
+        self.assertTrue(any('Conflicting Drupal role configurations' in item for item in result['limitations']))
+
+    def test_drupal_identical_exports_keep_both_evidence_locations(self):
+        source = 'id: editor\npermissions: [edit own docs]\n'
+        row = collect(self.build('drupal', {'config/sync/user.role.editor.yml': source, 'config/copy/user.role.editor.yml': source}))['roles'][0]
+        self.assertEqual(row['permissions'], ['edit own docs'])
+        self.assertTrue(row['complete'])
+        self.assertEqual(len(row['evidence']), 2)
 
     def test_laravel_role_alias_requires_recognized_package(self):
         for package in (False, True):
@@ -145,6 +311,57 @@ add_role('real', 'Real', ['edit'=>true]);
         expr = collect(self.build('symfony', {'security.yaml': source}, route={'path': '/items'}))['entry_requirements']['0']
         self.assertEqual(expr['op'], 'unknown')
 
+    def test_symfony_complex_rule_can_reject_only_a_guaranteed_literal_prefix(self):
+        source = "security:\n  access_control:\n    - {path: '^/api/(doc|version|info|user)', roles: ROLE_API}\n    - {path: '^/login', roles: IS_AUTHENTICATED_ANONYMOUSLY}\n    - {path: '^/register', role: IS_AUTHENTICATED_ANONYMOUSLY}\n"
+        for path, expected in [('/login', 'true'), ('/register', 'true'), ('/api/doc', 'unknown')]:
+            with self.subTest(path=path):
+                result = collect(self.build('symfony', {'app/config/security.yml': source}, route={'path': path}))
+                self.assertEqual(result['entry_requirements']['0']['op'], expected)
+                self.assertFalse(any(row['label'].startswith('IS_AUTHENTICATED') for row in result['roles']))
+
+    def test_symfony_prefix_rejection_preserves_alternatives_and_optional_literals(self):
+        from codemapper.role_adapters import _path_matches
+        cases = [
+            ('^/api/(doc|info)', '/login', False),
+            ('^/api(?:/doc|/info)', '/login', False),
+            ('^/api|/login', '/login', None),
+            ('^/api(.*)|/login', '/login', None),
+            ('^/api?/(doc|info)', '/ap/doc', None),
+            ('^/api*/(doc|info)', '/ap/doc', None),
+            ('^/api{0,2}/(doc|info)', '/ap/doc', None),
+            ('^/api(?i:doc)', '/API/doc', None),
+            ('/api/(doc|info)', '/login', None),
+        ]
+        for pattern, path, expected in cases:
+            with self.subTest(pattern=pattern):
+                self.assertIs(_path_matches(pattern, path), expected)
+
+    def test_symfony_authentication_attributes_do_not_create_named_roles(self):
+        cases = [('PUBLIC_ACCESS', 'true'), ('IS_AUTHENTICATED_ANONYMOUSLY', 'true'),
+                 ('IS_AUTHENTICATED', 'authenticated'), ('IS_AUTHENTICATED_REMEMBERED', 'authenticated'),
+                 ('IS_AUTHENTICATED_FULLY', 'all'), ('IS_REMEMBERED', 'all'),
+                 ('IS_AUTHENTICATED_2FA_IN_PROGRESS', 'unknown')]
+        for attribute, expected in cases:
+            for key in ('roles', 'role'):
+                with self.subTest(attribute=attribute, key=key):
+                    source = "security:\n  access_control:\n    - {path: '^/items', " + key + ': ' + attribute + '}\n'
+                    result = collect(self.build('symfony', {'security.yml': source}, route={'path': '/items'}))
+                    expr = result['entry_requirements']['0']
+                    self.assertEqual(expr['op'], expected)
+                    self.assertEqual(result['roles'], [])
+                    if expected == 'all':
+                        self.assertIn(('authenticated', None), self.leaves(expr))
+                        self.assertIn(('context', 'Symfony authentication state: ' + attribute), self.leaves(expr))
+
+    def test_symfony_is_granted_uses_authentication_state_semantics(self):
+        for attribute, expected in [('IS_AUTHENTICATED_REMEMBERED', 'authenticated'), ('IS_AUTHENTICATED_2FA_IN_PROGRESS', 'unknown')]:
+            with self.subTest(attribute=attribute):
+                build = self.build('symfony', {'Controller.php': '<?php'}, attrs=['IsGranted("' + attribute + '")'])
+                build.routes[0]['attrs'] = []
+                result = collect(build)
+                self.assertEqual(result['entry_requirements']['0']['op'], expected)
+                self.assertEqual(result['roles'], [])
+
     def test_aspnet_role_or_attribute_and_combined_and_policy(self):
         source = 'services.AddAuthorization(o => o.AddPolicy("Writer", p => p.RequireRole("Editor", "Manager").RequireAuthenticatedUser()));'
         result = collect(self.build('aspnet', {'Program.cs': source}, attrs=['Authorize(Roles="Auditor,Manager")', 'Authorize(Policy="Writer")']))
@@ -157,6 +374,19 @@ add_role('real', 'Real', ['edit'=>true]);
     def test_aspnet_allow_anonymous_overrides_authorize(self):
         expr = collect(self.build('aspnet', {'Api.cs': ''}, attrs=['Authorize(Roles="Admin")', 'AllowAnonymous']))['entry_requirements']['0']
         self.assertEqual(expr, {'op': 'true'})
+
+    def test_custom_aspnet_filters_are_not_plain_authentication(self):
+        cases = [(['AuthorizeAdmin', 'CheckPermission(Permissions.View)'], False),
+                 (['Authorize(Roles="Editor")', 'CheckPermission(Permissions.View)'], True),
+                 (['AllowAnonymous', 'CheckPermission(Permissions.View)'], False)]
+        for attrs, has_role in cases:
+            with self.subTest(attrs=attrs):
+                expr = collect(self.build('aspnet', {'Api.cs': ''}, attrs=attrs))['entry_requirements']['0']
+                leaves = self.leaves(expr)
+                self.assertIn(('unknown', 'Custom ASP.NET authorization attribute: CheckPermission'), leaves)
+                self.assertEqual(('role', 'Editor') in leaves, has_role)
+                if not has_role:
+                    self.assertNotIn(('authenticated', None), leaves)
 
     def test_aspnet_combined_roles_policy_and_authentication_scheme(self):
         source = 'services.AddAuthorization(o => o.AddPolicy("restricted", p => p.RequireRole("Manager")));'
@@ -241,6 +471,39 @@ add_role('real', 'Real', ['edit'=>true]);
         (self.root / 'outside.json').write_text('{"roles": {"admin": ["*"]}}')
         build.source_paths.remove('app/config/user.role.editor.yml')
         self.assertEqual(collect(build)['roles'], [])
+
+    def test_role_metadata_precedes_large_source_within_unchanged_budget(self):
+        cases = [
+            ('wordpress', 'wp-admin/includes/schema.php', "<?php add_role('editor', 'Editor', ['edit'=>true]);", 'editor'),
+            ('joomla', 'installation/sql/mysql/base.sql', "INSERT INTO `#__usergroups` VALUES (1,0,1,2,'Public');", 'Public'),
+            ('drupal', 'config/user.role.editor.yml', 'id: editor\npermissions: [edit]\n', 'editor'),
+            ('symfony', 'config/packages/security.yaml', 'security:\n  role_hierarchy:\n    ROLE_EDITOR: ROLE_USER\n', 'ROLE_EDITOR'),
+            ('phpbb', 'install/schemas/schema_data.sql', "INSERT INTO phpbb_acl_roles (role_name) VALUES ('ROLE_EDITOR');", 'ROLE_EDITOR'),
+            ('moodle', 'mod/example/db/access.php', "<?php $capabilities=['mod/example:edit'=>['archetypes'=>['editor'=>CAP_ALLOW]]];", 'editor'),
+            ('mediawiki', 'includes/MainConfigSchema.php', "<?php public const GroupPermissions = ['default'=>['editor'=>['edit'=>true]]];", 'editor'),
+            ('codeigniter', 'app/Config/AuthGroups.php', "<?php public array $groups=['editor'=>['title'=>'Editor']];", 'editor'),
+            ('aspnet', 'Startup.cs', 'new IdentityRole("Editor");', 'Editor'),
+            ('django', 'accounts/fixtures/groups.json', '[{"model":"auth.group","fields":{"name":"editor","permissions":[]}}]', 'editor'),
+        ]
+        for framework, path, source, role in cases:
+            with self.subTest(framework=framework):
+                budget = len(source.encode()) + 32
+                build = self.build(framework, {path: source, 'a-large.php': '<?php\n' + ' ' * budget,
+                                              'z-helper.php': '<?php\n'}, prefix='app/')
+                with mock.patch('codemapper.role_adapters.MAX_TOTAL', budget):
+                    collector = Collector(build, framework)
+                    rows = collector.collect()
+                self.assertIn(role, [row['label'] for row in rows])
+                self.assertIn('app/' + path, collector.sources)
+                self.assertNotIn('app/a-large.php', collector.sources)
+                self.assertLessEqual(sum(len(value.encode()) for value in collector.sources.values()), budget)
+                self.assertTrue(any('retained-source budget' in limit for limit in collector.limits))
+
+    def test_retained_composer_lock_can_identify_role_package(self):
+        sources = {'composer.lock': '{"packages":[{"name":"spatie/laravel-permission"}]}',
+                   'database/seeders/Roles.php': "<?php Role::create(['name'=>'editor']);"}
+        rows = collect(self.build('laravel', sources))['roles']
+        self.assertIn('editor', [row['label'] for row in rows])
 
     def test_dynamic_configuration_values_remain_unknown_without_crashing(self):
         cases = [('moodle', {'mod/example/db/access.php': "<?php $capabilities=['mod/example:edit'=>['archetypes'=>RUNTIME_ROLES]];"}),

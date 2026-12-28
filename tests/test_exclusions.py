@@ -118,15 +118,14 @@ class ExclusionTests(unittest.TestCase):
     def test_run_passes_only_selected_php_files_to_extractor(self):
         (self.root / 'keep.php').write_text('<?php echo "keep";\n')
         (self.root / 'skip.php').write_text('<?php echo "skip";\n')
-        subprocess_run = subprocess.run
+        extract = core._php_records
         payloads = []
 
-        def capture(*args, **kwargs):
-            if core.PHP_EXTRACTOR in args[0]:
-                payloads.append(json.loads(kwargs['input']))
-            return subprocess_run(*args, **kwargs)
+        def capture(root, profile):
+            payloads.append(profile)
+            return extract(root, profile)
 
-        with mock.patch.object(core.subprocess, 'run', side_effect=capture):
+        with mock.patch.object(core, '_php_records', side_effect=capture):
             core.run(str(self.root), {'out': str(Path(self.tmp.name) / 'php.html'), 'exclude_files': ['skip.php']})
         self.assertEqual(len(payloads), 1)
         self.assertEqual(payloads[0]['_source_files'], ['keep.php'])

@@ -4,6 +4,7 @@
  *
  * Uses PHP's tokenizer (PhpToken::tokenize) only: no code from the analysed project is loaded or executed.
  * Usage: php extract.php <source-root> < profile.json     (prints JSON facts to stdout)
+ * The mapper sets _output_format=jsonl to stream one file record per line.
  * The profile (merged by codemap.py) names the framework's request sources, sinks, sanitisers, checks and hooks.
  * Paths in the output are relative to <source-root>.
  */
@@ -14,6 +15,11 @@ if ( '' === $root || ! is_dir( $root ) ) {
 	exit( 1 );
 }
 $P = json_decode( stream_get_contents( STDIN ) ?: '{}', true ) ?: [];
+$format = $P['_output_format'] ?? 'json';
+if ( ! in_array( $format, [ 'json', 'jsonl' ], true ) ) {
+	fwrite( STDERR, "_output_format must be json or jsonl\n" );
+	exit( 1 );
+}
 $lower_keys = fn( $a ) => array_change_key_case( is_array( $a ) ? array_filter( $a, fn( $v ) => null !== $v ) : [], CASE_LOWER );
 $lower_list = fn( $a ) => array_values( array_map( 'strtolower', is_array( $a ) ? $a : [] ) );
 
@@ -1411,13 +1417,20 @@ final class Flow {
 	}
 }
 $out = [];
+$emit = static function ( array $record ) use ( &$out, $format ): void {
+	if ( 'jsonl' === $format ) {
+		fwrite( STDOUT, json_encode( $record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR ) . "\n" );
+	} else {
+		$out[] = $record;
+	}
+};
 foreach ( $files as $path ) {
 	$rel = substr( $path, strlen( $root ) + 1 );
 	$src = file_get_contents( $path );
 	try {
 		$all = PhpToken::tokenize( $src );
 	} catch ( Throwable $e ) {
-		$out[] = [ 'p' => $rel, 'err' => $e->getMessage() ];
+		$emit( [ 'p' => $rel, 'err' => $e->getMessage() ] );
 		continue;
 	}
 	$S          = [];  // significant tokens; source line numbers are retained
@@ -2035,6 +2048,8 @@ foreach ( $files as $path ) {
 		$cl[8] = (object) $cl[8];
 	}
 	unset( $cl );
-	$out[] = [ 'p' => $rel, 'n' => $lines, 'cl' => $classes, 'fn' => $funcs, 'top' => (object) $top, 'ns' => $ns, 'use' => (object) $uses ];
+	$emit( [ 'p' => $rel, 'n' => $lines, 'cl' => $classes, 'fn' => $funcs, 'top' => (object) $top, 'ns' => $ns, 'use' => (object) $uses ] );
 }
-echo json_encode( $out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR );
+if ( 'json' === $format ) {
+	echo json_encode( $out, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR );
+}

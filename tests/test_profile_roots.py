@@ -157,6 +157,18 @@ class ProfileRootTests(unittest.TestCase):
         write_files(self.base, {'Other/Other.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"/>'})
         self.assertEqual(self.discover(self.base)['aspnet'], ['Other/', 'Web/'])
 
+    def test_aspnet_package_references_do_not_turn_libraries_into_hosts(self):
+        write_files(self.base, {
+            'Web/App.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"/>',
+            'Core/Core.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PackageReference Include="Microsoft.AspNetCore.Mvc"/></Project>',
+            'Plugin/Plugin.csproj': '<Project Sdk="Microsoft.NET.Sdk"><PackageReference Include="Microsoft.AspNetCore.Authentication"/></Project>',
+            'Legacy/Library.csproj': '<Project><Reference Include="System.Web"/></Project>',
+        })
+        self.assertEqual(self.discover(self.base)['aspnet'], ['Web/'])
+        self.assertEqual(self.discover(self.base, selected=['aspnet'])['aspnet'], ['Web/'])
+        write_files(self.base, {'LegacyHost/App.csproj': '<Project><Import Project="Microsoft.WebApplication.targets"/></Project>'})
+        self.assertEqual(self.discover(self.base)['aspnet'], ['LegacyHost/', 'Web/'])
+
     def test_php_web_config_and_docroot_names_do_not_select_other_frameworks(self):
         for name in ('drupal', 'phpbb', 'wordpress', 'laravel'):
             for wrapper in ('web', 'public'):

@@ -302,11 +302,19 @@ def after_flows(B):
     logout = [e for e in B.entries if e[0] == 'Drupal route' and e[1] == '/user/logout']
     roles = dict(B.roles)
     block_alter = [l for h in m.HOOKS if h[0] == 'block_alter' for l in h[3] if l[2].startswith('NodeBlockHooks::')]
-    resp = m.hidx.get('kernel.response')
+    # Source archives may omit Symfony's constant definition; keep that boundary explicit.
+    response_value = PC.const_value(B, 'Symfony\\Component\\HttpKernel\\KernelEvents', 'RESPONSE')
+    response_key = response_value or '{KernelEvents::RESPONSE}'
+    resp = m.hidx.get(response_key)
+    response_check = ('KernelEvents::RESPONSE subscribers are linked to the kernel.response event'
+                      if response_value else
+                      'KernelEvents::RESPONSE subscribers retain their symbolic event name without its external definition')
+    if not response_value:
+        B.limits.append('Drupal: the Symfony KernelEvents::RESPONSE definition is outside the scanned source; response subscribers retain a symbolic event name.')
     B.kat += [
         ('/user/login is a form route for anonymous visitors (_user_is_logged_in: FALSE)', bool(login) and login[0][5] == 'public' and any(m.F[e[3]][0] == 'buildForm' for e in login if e[3] >= 0)),
         ('/user/logout needs a logged-in user and a CSRF token', bool(logout) and logout[0][5] == 'login'),
         ("Authenticated user role holds 'access content'", 'access content' in (roles.get('Authenticated user') or [])),
         ("#[Hook('block_alter')] in NodeBlockHooks is linked to the block_alter hook", bool(block_alter)),
-        ('KernelEvents::RESPONSE subscribers are linked to the kernel.response event', resp is not None and any(l[2].startswith('RedirectResponseSubscriber::') for l in m.HOOKS[resp][3])),
+        (response_check, resp is not None and any(l[2].startswith('RedirectResponseSubscriber::') for l in m.HOOKS[resp][3])),
     ]

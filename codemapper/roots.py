@@ -15,7 +15,7 @@ _DEPENDENCIES = {'vendor', 'node_modules', 'third_party', 'thirdparty', '.venv',
 _PY_MARKERS = ('manage.py', 'pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt', 'Pipfile')
 _JOOMLA_MARKERS = ('libraries/src/Version.php', 'administrator/manifests/files/joomla.xml',
                    'libraries/src/MVC/Controller/BaseController.php')
-_WEB_PROJECT = re.compile(r'Microsoft\.NET\.Sdk\.Web|Microsoft\.AspNetCore|System\.Web|349c5851-65df-11da-9384-00065b846f21', re.I)
+_WEB_PROJECT = re.compile(r'Microsoft\.NET\.Sdk\.Web|Microsoft\.WebApplication\.targets|349c5851-65df-11da-9384-00065b846f21', re.I)
 _WEB_HOST = re.compile(r'Microsoft\.AspNetCore|System\.Web|\bWebApplication\b|\bWebHost\b|\bIApplicationBuilder\b|\bIWebHostBuilder\b|ConfigureWebHostDefaults')
 _WEB_EXTENSIONS = ('.aspx', '.ascx', '.asmx', '.ashx', '.asax', '.cshtml', '.razor', '.svc')
 _LANG_EXTENSIONS = {
@@ -213,6 +213,8 @@ def discover(root, profiles, file_list, selected=()):
                     continue
                 text = index.read(rel)
                 if rx.search(text):
+                    if name == 'aspnet' and not _aspnet_evidence(rel, index):
+                        continue  # Referencing ASP.NET packages does not make a library a host.
                     prefix = _content_prefix(name, rel, prefix, index)
                     strength = 2 if any(ch in pattern for ch in '*?[') else 6
                     if name == 'wordpress' and re.search(r'Plugin Name:|Theme Name:', text):

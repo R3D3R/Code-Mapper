@@ -29,9 +29,10 @@ def _access(method_attrs, class_attrs, global_auth):
     """Infer the access level from action, class and fallback authorization hints."""
     all_m = ' '.join(method_attrs)
     all_c = ' '.join(class_attrs)
-    if re.search(r'\bAllowAnonymous\b', all_m) or (re.search(r'\bAllowAnonymous\b', all_c) and not re.search(r'\bAuthorize\b', all_m)):
+    if re.search(r'\bAllowAnonymous(?:Attribute)?\b', all_m + ' ' + all_c):
         return 'public', 'AllowAnonymous'
-    auth = re.findall(r'\bAuthorize(?:\(([^)]*)\))?', all_m + ' ' + all_c)
+    # Custom attributes such as AuthorizeAdmin do not imply standard authentication.
+    auth = re.findall(r'\bAuthorize(?:Attribute)?\b(?:\s*\(([^)]*)\))?', all_m + ' ' + all_c)
     if auth:
         detail = [a for a in auth if a]
         return ('perm' if detail else 'login'), ('Authorize(' + '; '.join(detail) + ')' if detail else 'Authorize')

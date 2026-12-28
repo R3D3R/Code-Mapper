@@ -350,6 +350,100 @@ finish: save();
                     if edge['from'] == ids[caller] and edge['to'] == ids[target])
 
     @unittest.skipUnless(shutil.which('php'), 'php-cli not found')
+    def test_php_bodyless_declarations_preserve_concrete_guards_and_unknown_calls(self):
+        data = self.integration({'index.php': '''<?php
+interface Gate {
+    public function allowed(): bool;
+}
+abstract class Base {
+    abstract
+    public function allowed(): bool;
+    public function guarded() {
+        if (!current_user_can('admin')) return;
+        target();
+    }
+    public function caller() {
+        $this->allowed();
+        target();
+    }
+    public function predicate_caller() {
+        if ($this->allowed()) {
+            target();
+        }
+    }
+}
+trait MoreGates {
+    abstract protected function another(): bool;
+}
+function target() {}
+'''})
+        self.assertFalse(any('coverage incomplete' in text for text in data['auth']['limitations']))
+        self.assertEqual(self.requirement(data, 'guarded', 'target'), {'op': 'permission', 'value': 'admin'})
+        for caller in ('caller', 'predicate_caller'):
+            condition = self.requirement(data, caller, 'target')
+            self.assertIn('Authorization implementation is not present', json.dumps(condition))
+            self.assertNotEqual(condition, TRUE)
+        for fid, fn in enumerate(data['F']):
+            if fn[0] in ('allowed', 'another'):
+                self.assertNotIn(str(fid), data['auth']['regions'])
+
+    def test_csharp_bodyless_declarations_preserve_concrete_guards_and_unknown_calls(self):
+        data = self.integration({'Base.cs': '''interface Gate {
+    bool Allowed();
+}
+abstract class Base {
+    public abstract
+    bool Allowed();
+    public void Guarded() {
+        if (!User.IsInRole("Admin")) return;
+        Target();
+    }
+    public void Caller() {
+        Allowed();
+        Target();
+    }
+    public void PredicateCaller() {
+        if (Allowed()) {
+            Target();
+        }
+    }
+    private void Target() {}
+}
+'''})
+        self.assertFalse(any('coverage incomplete' in text for text in data['auth']['limitations']))
+        self.assertEqual(self.requirement(data, 'Guarded', 'Target'), {'op': 'role', 'value': 'Admin'})
+        for caller in ('Caller', 'PredicateCaller'):
+            condition = self.requirement(data, caller, 'Target')
+            self.assertIn('Authorization implementation is not present', json.dumps(condition))
+            self.assertNotEqual(condition, TRUE)
+        for fid, fn in enumerate(data['F']):
+            if fn[0] == 'Allowed':
+                self.assertNotIn(str(fid), data['auth']['regions'])
+
+    def test_missing_body_is_not_mistaken_for_a_valid_declaration(self):
+        cases = [('cs', 'class Base {\n public bool Allowed();\n}\n'),
+                 ('cs', 'interface Gate {\n bool Allowed()\n}\n'),
+                 ('cs', 'abstract class Base {\n public abstract bool Allowed()\n}\n')]
+        if shutil.which('php'):
+            cases += [('php', '<?php class Base {\n public function allowed();\n}\n'),
+                      ('php', '<?php interface Gate {\n public function allowed()\n}\n'),
+                      ('php', '<?php abstract class Base {\n abstract public function allowed()\n}\n')]
+        for language, source in cases:
+            with self.subTest(language=language, source=source):
+                # Supply malformed function records too: an extractor may omit these.
+                path = 'source.' + language
+                name = 'allowed' if language == 'php' else 'Allowed'
+                kind = 'interface' if 'interface' in source else 'class'
+                B = SimpleNamespace(root='/synthetic', files=[[path, '', 3, language]], source_paths={path},
+                                    profiles={language: {}}, authorization_source_reader=lambda rel, limit: source[:limit],
+                                    m=SimpleNamespace(F=[[name, 0, 2, 2, 0]],
+                                                      classes=[[kind, 'Gate' if kind == 'interface' else 'Base', 0, 1, 3]],
+                                                      VIS=['abstract public' if 'abstract' in source else 'public']))
+                result = analyze(B)
+                self.assertTrue(any('coverage incomplete' in text for text in result['limitations']))
+                self.assertEqual(at(result, 2)['op'], 'unknown')
+
+    @unittest.skipUnless(shutil.which('php'), 'php-cli not found')
     def test_real_php_local_fail_closed_wrapper_protects_later_call(self):
         data = self.integration({'index.php': '''<?php
 function require_edit() {

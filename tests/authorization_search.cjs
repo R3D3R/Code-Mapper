@@ -221,4 +221,39 @@ test('viewer startup releases JSON and reports malformed payloads instead of sta
     assert.equal(data.textContent,'');
   }
 });
+test('analysis notices group repeated reasons without losing original locations or messages', () => {
+  const messages = Array.from({length:2000}, (_, i) => 'Authorization coverage incomplete in app/controllers/file ' + i + '.php: Unsupported alternative authorization branch syntax');
+  messages.push('Authorization evidence abbreviated in app/handler.php:42; access conditions are retained.',
+    'Authorization evidence abbreviated in C:\\project\\handler.php:9; access conditions are retained.',
+    'An unfamiliar limitation: preserve this exact detail.');
+  const groups = A.noticeGroups(messages), gaps = groups.find(c => c.id === 'gaps'), evidence = groups.find(c => c.id === 'evidence');
+  assert.equal(gaps.count,2000);
+  assert.equal(gaps.groups.length,1);
+  assert.equal(gaps.groups[0].items[1999].path,'app/controllers/file 1999.php');
+  assert.deepEqual(evidence.groups[0].items.map(r => [r.path,r.line]),[['app/handler.php',42],['C:\\project\\handler.php',9]]);
+  assert.deepEqual(groups.flatMap(c => c.groups.flatMap(g => g.items.map(r => r.message))).sort(),messages.slice().sort());
+  assert.equal(groups.find(c => c.id === 'other').count,1);
+});
+test('runtime assumptions, parser gaps, scan limits and evidence shortening stay distinct', () => {
+  const messages = [
+    'symfony: Symfony custom voters and dynamic access expressions remain unresolved unless their requirements are explicit.',
+    'wordpress: WordPress meta capabilities remain object-dependent; role defaults do not resolve map_meta_cap filters or deployed user overrides.',
+    'symfony: Dynamic or unsupported Symfony role hierarchy: config/security.yml',
+    'drupal: Unsupported role configuration: config/user.role.editor.yml',
+    'moodle: Dynamic Moodle capability archetypes: db/access.php',
+    'drupal: Role declarations skipped oversized file: config/large.yml',
+    'drupal: Role declaration scan reached its retained-source budget; additional declarations are unknown.',
+    'Authorization coverage incomplete in src/large.php: Authorization token limit reached',
+    'Authorization analysis limit in src/deep.php:12',
+    'Role catalogue exceeded 10,000 entries; results are incomplete.',
+    'Authorization graph edge limit reached; paths are incomplete.',
+    'Authorization evidence abbreviated in app/handler.php:42; access conditions are retained.',
+    'Role paths are static candidates under the selected role facts. Missing paths do not prove inaccessibility; call reachability does not prove control of sink arguments.',
+  ];
+  const grouped = A.noticeGroups(messages);
+  assert.deepEqual(Object.fromEntries(grouped.map(c => [c.id,c.count])),{runtime:2,gaps:3,limits:6,evidence:1,interpretation:1});
+  assert.equal(grouped.find(c => c.id === 'limits').groups.find(g => g.label === 'Authorization analysis limit reached').items[0].line,12);
+  assert.equal(grouped.find(c => c.id === 'gaps').groups[0].items[0].path,'config/security.yml');
+  assert.deepEqual(A.noticeGroups([]),[]);
+});
 console.log(count + ' authorization search tests passed');

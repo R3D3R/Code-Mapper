@@ -10,6 +10,7 @@ import os
 import posixpath
 import re
 import subprocess
+import threading
 
 from . import includes as INC
 from . import profile as PR
@@ -252,6 +253,50 @@ def rebase_include_values(profile, prefix):
                 values[name] = prefix + value
 
 
+def _php_records(root, profile):
+    """Consume one file's facts at a time and retain only a bounded diagnostic tail."""
+    diagnostics = bytearray()
+
+    def drain_stderr(stream):
+        while chunk := stream.read(4096):
+            diagnostics.extend(chunk)
+            del diagnostics[:-4000]
+
+    command = ['php', '-d', 'memory_limit=4G', '-d', 'error_reporting=E_ALL&~E_DEPRECATED', PHP_EXTRACTOR, root]
+    payload = json.dumps(dict(profile, _output_format='jsonl')).encode('utf-8')
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        reader = threading.Thread(target=drain_stderr, args=(process.stderr,), name='php-extractor-stderr', daemon=True)
+        reader.start()
+        failure = None
+        try:
+            try:
+                process.stdin.write(payload)
+                process.stdin.close()
+            except BrokenPipeError:
+                failure = 'Extractor closed its input before receiving the file selection.'
+            if failure is None:
+                for number, line in enumerate(process.stdout, 1):
+                    try:
+                        record = json.loads(line)
+                        if not isinstance(record, dict) or not isinstance(record.get('p'), str):
+                            raise ValueError('expected a file record')
+                    except ValueError:
+                        failure = 'Invalid JSON file record on extractor output line ' + str(number) + '.'
+                        break
+                    yield record
+                if failure is None:
+                    process.wait()
+        finally:
+            # A failed decoder or a closed consumer must not leave the tokenizer running.
+            if process.poll() is None:
+                process.kill()
+            process.wait()
+            reader.join()
+        if failure is not None or process.returncode:
+            detail = diagnostics.decode('utf-8', errors='replace')
+            raise SystemExit('PHP extractor failed:\n' + (failure + '\n' if failure else '') + detail)
+
+
 def run(root, opts):
     """Build the HTML report and return its counts, checks, and optional graph data."""
     B = Build(root, opts)
@@ -372,11 +417,7 @@ def run(root, opts):
         prof = dict(merged['php'])
         prof['php_extensions'] = sorted(php_ext)
         prof['_source_files'] = [f[0] for f in files if f[3] == 'php']
-        proc = subprocess.run(['php', '-d', 'memory_limit=4G', '-d', 'error_reporting=E_ALL&~E_DEPRECATED', PHP_EXTRACTOR, B.root],
-                              input=json.dumps(prof), capture_output=True, text=True)
-        if proc.returncode != 0:
-            raise SystemExit('PHP extractor failed:\n' + proc.stderr[-4000:])
-        for r in json.loads(proc.stdout):
+        for r in _php_records(B.root, prof):
             r['lang'] = 'php'
             if r['p'] in fidx:
                 records.append(r)
@@ -665,7 +706,14 @@ def run(root, opts):
     data_json = json.dumps(payload, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
     for secret in {B.root, os.path.dirname(B.root), os.path.expanduser('~')} - {'', '/'}:
         if secret and len(secret) > 3 and secret in data_json:
-            where = [f[0] for f in files if secret in (open(os.path.join(B.root, f[0]), encoding='utf-8', errors='replace').read() if f[2] < 200000 else '')][:5]
+            where = []
+            for path, _group, lines, _language in files:
+                if lines < 200000:
+                    with open(os.path.join(B.root, path), encoding='utf-8', errors='replace') as handle:
+                        if secret in handle.read():
+                            where.append(path)
+                if len(where) == 5:
+                    break
             raise SystemExit('refusing to write: an absolute local path (' + secret + ') would leak into the map. It appears in: '
                              + (', '.join(where) or 'unknown') + '. Remove it or leave those paths out with --exclude.')
     with open(TEMPLATE, encoding='utf-8') as h:
@@ -673,12 +721,22 @@ def run(root, opts):
     engine_path = os.path.join(BASE, 'viewer', 'authorization.js')
     with open(engine_path, encoding='utf-8') as h:
         html = html.replace('/*__AUTH_ENGINE__*/', h.read())
-    html = html.replace('__DATA__', data_json)
     out = opts.get('out') or os.path.join(os.getcwd(), re.sub(r'[^\w.-]+', '-', name) + (('-' + B.version) if B.version else '') + '-code-map.html')
-    with open(out, 'w', encoding='utf-8') as h:
-        h.write(html)
-    return {'out': out, 'size': len(html), 'totals': DATA['totals'], 'checks': CHECKS, 'unresolved_steps': unresolved_steps,
+    size = _write_report(out, html, data_json)
+    return {'out': out, 'size': size, 'totals': DATA['totals'], 'checks': CHECKS, 'unresolved_steps': unresolved_steps,
             'frameworks': frameworks, 'langs': langs, 'fn_diff': len(fn_diff), 'data': DATA if opts.get('return_data') else None}
+
+
+def _write_report(path, template, data_json):
+    """Avoid full-report copies and large temporary UTF-8 encoding allocations."""
+    prefix, marker, suffix = template.partition('__DATA__')
+    if not marker or '__DATA__' in suffix:
+        raise ValueError('Viewer template must contain exactly one __DATA__ placeholder')
+    with open(path, 'w', encoding='utf-8') as handle:
+        for part in (prefix, data_json, suffix):
+            for start in range(0, len(part), 64 * 1024):
+                handle.write(part[start:start + 64 * 1024])
+    return len(prefix) + len(data_json) + len(suffix)
 
 
 def _step(B, label, anchor, unresolved, lang='php'):

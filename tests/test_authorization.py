@@ -41,6 +41,26 @@ class AuthorizationTests(unittest.TestCase):
     def scan(self, **opts):
         return core.run(str(self.root), dict(out=str(self.base / 'map.html'), return_data=True, **opts))['data']
 
+    def test_custom_aspnet_attributes_remain_unknown_through_entry_extraction(self):
+        self.write('App.csproj', '<Project Sdk="Microsoft.NET.Sdk.Web"/>')
+        self.write('Controllers/Example.cs', '''
+[AuthorizeAdmin]
+public class BaseAdminController : Controller { }
+public class ExampleController : BaseAdminController {
+    [CheckPermission(Permissions.View)]
+    public string List() { return "items"; }
+    [AuthorizeAttribute]
+    public string Standard() { return "items"; }
+}
+''')
+        data = self.scan()
+        entries = {data['F'][row['fid']][0]: row for row in data['auth']['entries'] if row['fid'] >= 0}
+        custom = atoms(entries['List']['requirement'])
+        self.assertNotIn(('authenticated', None), custom)
+        self.assertTrue(any(op == 'unknown' and 'AuthorizeAdmin' in value for op, value in custom))
+        self.assertTrue(any(op == 'unknown' and 'CheckPermission' in value for op, value in custom))
+        self.assertIn(('authenticated', None), atoms(entries['Standard']['requirement']))
+
     def test_individual_plain_and_method_call_sites_survive_linking(self):
         self.write('app.py', '''def target():
     return 1

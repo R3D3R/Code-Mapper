@@ -66,6 +66,16 @@ JavaScript endpoint hints do not establish server-side authorization.
 
 ## Role provenance and snapshots
 
+The **Framework coverage and limitations** panel separates detected framework support from the
+provenance of available role profiles. Notices are grouped into runtime assumptions, scan gaps,
+analysis limits, shortened evidence, and interpretation notes. Expand a group to see the original
+messages and source locations; repeated notices are paginated.
+
+A parser gap means the analyzer could not establish a condition, not necessarily that the project's
+source is invalid. Shortened evidence notices mean repeated explanations were abbreviated while
+the extracted conditions were retained. Analysis limits and missing declarations still mean incomplete
+coverage. None of these counts is a count of vulnerabilities or verified access paths.
+
 Shipped defaults, application declarations, referenced-but-unresolved roles and supplied snapshots are
 labelled separately. The scanner never executes application code, runs migrations, imports modules
 or connects to a database to discover roles. A capability named by a check does not by itself prove

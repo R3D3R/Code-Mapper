@@ -185,6 +185,39 @@
     return {terms:[...terms.values()], visited, truncated};
   }
 
+  function noticeGroups(messages){
+    const categories = [
+      ['runtime', 'Runtime policies and deployment assumptions', 'Effective access can depend on deployed settings, custom policies, and the selected resource. Verify these facts for the application being reviewed.'],
+      ['gaps', 'Scan gaps', 'Some authorization checks could not be extracted. These are analyzer limitations, not proof of syntax errors in the project. Review the listed sources before relying on a path result. A missing path does not prove that access is impossible.'],
+      ['limits', 'Analysis limits reached', 'A size, work, or count limit stopped part of the analysis. Results for the affected scope are incomplete.'],
+      ['evidence', 'Evidence details shortened', 'Repeated source explanations were abbreviated to keep the map manageable. The extracted access conditions were retained.'],
+      ['interpretation', 'How to interpret paths', 'These notes explain what the static path results establish and what still needs verification.'],
+      ['other', 'Other analysis notes', 'Additional notices are retained exactly as reported by the analyzer.'],
+    ].map(([id, label, detail]) => ({id, label, detail, count:0, groups:new Map()}));
+    const byId = new Map(categories.map(c => [c.id, c]));
+    for (const message of messages || []){
+      let id = 'other', label = message, location = '', match;
+      if ((match = /^Authorization coverage incomplete in (.*): (.+)$/.exec(message))){
+        id = /\blimit reached\b/.test(match[2]) ? 'limits' : 'gaps'; location = match[1]; label = match[2];
+      } else if ((match = /^Authorization evidence abbreviated in (.*); access conditions are retained\.$/.exec(message))){
+        id = 'evidence'; location = match[1]; label = 'Repeated evidence abbreviated; access conditions retained';
+      } else if ((match = /^Authorization analysis limit in (.+)$/.exec(message))){
+        id = 'limits'; location = match[1]; label = 'Authorization analysis limit reached';
+      } else if ((match = /^([^:]+): (Role declarations skipped oversized file|Unsupported role configuration|Dynamic or unsupported Symfony role hierarchy|Dynamic Moodle capability archetypes): (.+)$/.exec(message))){
+        id = match[2].includes('oversized') ? 'limits' : 'gaps'; location = match[3]; label = match[1] + ': ' + match[2];
+      } else if (/^(Role catalogue exceeded |Authorization graph edge limit reached)|Role declaration scan reached its retained-source budget/.test(message)) id = 'limits';
+      else if (/^Role paths are static candidates /.test(message)) id = 'interpretation';
+      else if (/^[^:]+: .*(?:runtime|deployed|deployment|database|object-dependent|application-defined|custom dependencies|custom decorators|custom voters|context hierarchy|group-based access)/i.test(message)) id = 'runtime';
+      const source = /^(.*):(\d+)$/.exec(location);
+      const item = {message, path:source ? source[1] : location, line:source ? Number(source[2]) : null};
+      const category = byId.get(id);
+      if (!category.groups.has(label)) category.groups.set(label, {label, items:[]});
+      category.groups.get(label).items.push(item); category.count++;
+    }
+    // Keep originals in each group; grouping changes presentation, not evidence.
+    return categories.filter(c => c.count).map(c => Object.assign({}, c, {groups:[...c.groups.values()]}));
+  }
+
   function regionRequirements(auth, fid, line){
     if (!Number.isFinite(line) || line < 1) return [];
     return ((auth.regions || {})[fid] || []).filter(r => line >= r.start && line <= r.end)
@@ -331,5 +364,5 @@
     }
     return out;
   }
-  return {unpack, principal, evaluate, describe, contextTerms, forward, backward, regionRequirements};
+  return {unpack, principal, evaluate, describe, contextTerms, noticeGroups, forward, backward, regionRequirements};
 });

@@ -797,6 +797,40 @@ function authEvidence(rows){
   return (rows || []).filter(r => { const key = JSON.stringify(r); if (seen.has(key)) return false; seen.add(key); return true; }).map(r =>
     h('div', {class:'row'}, FIDX.has(r.path) ? fileLink(FIDX.get(r.path), r.line || null) : h('code', null, (r.path || 'configuration') + (r.line ? ':' + r.line : '')), h('span', {class:'meta'}, r.detail || '')));
 }
+function authNoticeDetails(group){
+  const rows = h('div'), more = h('div'); let shown = 0;
+  const draw = () => {
+    const end = Math.min(shown + 100, group.items.length);
+    for (; shown < end; shown++){
+      const item = group.items[shown];
+      rows.append(h('div', {class:'box'}, item.path ? h('div', null, FIDX.has(item.path) ? fileLink(FIDX.get(item.path), item.line) : h('code', null, item.path + (item.line ? ':' + item.line : ''))) : null,
+        h('p', {class:'meta'}, item.message)));
+    }
+    more.replaceChildren(shown < group.items.length ? h('button', {class:'btn', onclick:draw}, 'Show next ' + Math.min(100, group.items.length - shown) + ' notices (' + (group.items.length - shown) + ' remaining)') : null);
+  };
+  const details = h('details', null,
+    h('summary', null, group.label + ' — ' + group.items.length + (group.items.length === 1 ? ' notice' : ' notices')), rows, more);
+  details.addEventListener('toggle', () => { if (details.open && !shown) draw(); });
+  return details;
+}
+function authCoverage(auth){
+  const groups = CodeMapperAuth.noticeGroups(auth.limitations), sources = new Map();
+  const labels = {builtin:'built-in access profiles', default:'default role definitions', application:'application declarations', snapshot:'supplied role snapshots', referenced:'roles referenced by checks'};
+  for (const role of auth.roles || []) sources.set(role.source || 'unknown', (sources.get(role.source || 'unknown') || 0) + 1);
+  return h('details', null, h('summary', null, 'Framework coverage and limitations' + (groups.length ? ' — ' + groups.reduce((n, c) => n + c.count, 0) + ' notices' : '')),
+    h('p', {class:'hint'}, 'Static means extracted from source code and supplied role profiles. Runtime access has not been verified. A supported framework or a detected role does not mean every authorization rule was resolved.'),
+    H5('Detected framework support'),
+    (auth.coverage || []).length ? (auth.coverage || []).map(c => h('div', {class:'box'}, h('b', null, c.framework || 'Framework'),
+      h('div', {class:'meta'}, [c.status === 'static' ? 'Static source analysis' : c.status, c.roles === undefined ? '' : c.roles + ' extracted role profiles'].filter(Boolean).join(' · ')),
+      c.scope ? h('div', null, 'Application scope: ', h('code', null, c.scope)) : null,
+      c.detail ? h('div', {class:'meta'}, c.detail) : null)) : h('p', {class:'meta'}, 'No framework-specific role adapter reported coverage.'),
+    H5('Available role and access profiles (' + (auth.roles || []).length + ')'),
+    h('p', {class:'meta'}, [...sources].map(([source, count]) => count + ' ' + (labels[source] || source)).join(' · ') || 'No profiles were extracted.'),
+    h('p', {class:'hint'}, 'Profiles describe the selected facts, not live user assignments. Built-in anonymous and authenticated profiles are generic starting points. Referenced roles do not supply a complete permission set.'),
+    ...groups.map(category => h('details', null, h('summary', null, category.label + ' — ' + category.count + (category.count === 1 ? ' notice' : ' notices') + ' in ' + category.groups.length + (category.groups.length === 1 ? ' group' : ' groups')),
+      h('p', {class:'hint'}, category.detail), category.groups.map(authNoticeDetails))),
+    !groups.length ? h('p', {class:'hint'}, 'No additional analysis notices were reported. Static analysis still cannot establish deployed access on its own.') : null);
+}
 function openAuthPath(row){
   const render = () => {
     const roles = (D.auth.roles || []).filter(r => row.profileIds.includes(r.id));
@@ -903,10 +937,7 @@ R.roles = () => {
     h('div', {class:'toolbar'}, h('label', null, compare, 'Backward: compare each profile in this application'), h('label', null, denied, 'Include denied paths'), h('label', null, 'Maximum calls ', depth)),
     h('div', {class:'toolbar'}, h('button', {class:'btn', onclick:() => run(false)}, 'Find paths from selected roles'), h('button', {class:'btn', onclick:() => run(true)}, 'Find roles and entries reaching destination'),
       h('button', {class:'btn', onclick:() => { AUTHQ.target = null; AUTHQ.line = null; go('roles'); }}, 'Clear destination')),
-    output,
-    h('details', null, h('summary', null, 'Framework coverage and limitations'),
-      ...(auth.coverage || []).map(c => h('div', {class:'row'}, h('code', null, c.framework || c.scope || ''), h('span', {class:'meta'}, [c.status, c.roles === undefined ? '' : c.roles + ' role profiles', c.detail].filter(Boolean).join(' · ')))),
-      ...(auth.limitations || []).map(message => h('p', {class:'hint'}, message))));
+    output, authCoverage(auth));
   drawRoles();
 };
 
