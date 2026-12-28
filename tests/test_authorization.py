@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from codemapper import authorization as AUTH, core
+from codemapper.authorization_wire import pack
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -166,7 +167,7 @@ def caller(unknown):
         data = self.scan()
         html = (self.base / 'map.html').read_text()
         embedded = html.split('<script type="application/json" id="data">', 1)[1].split('</script>', 1)[0]
-        self.assertEqual(json.loads(embedded), data)
+        self.assertEqual(json.loads(embedded), dict(data, auth=pack(data['auth'])))
 
     def test_edge_limit_is_reported_instead_of_silent_negative(self):
         self.write('app.py', 'def a():\n    b()\n    c()\ndef b():\n    pass\ndef c():\n    pass\n')

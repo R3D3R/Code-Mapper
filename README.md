@@ -232,6 +232,10 @@ The **Accuracy & limits** tab of each map shows the counts behind these numbers 
 
 ## Tests
 
+Development and testing take place on `dev`; `main` holds the stable release. Before promoting
+an analyzer or viewer change, run the regression suite and generate and open a map of a representative
+large project. Small fixtures alone do not catch output-size or browser-memory regressions.
+
 ```sh
 python3 tests/run_tests.py          # known-answer tests on the fixtures in tests/fixtures (+ viewer smoke tests if node is installed)
 .venv/bin/python tests/run_tests.py  # also runs the C fixtures with requirements-c.txt installed
@@ -248,6 +252,7 @@ codemapper/core.py          pipeline: files, extractors, linking, frameworks, fl
 codemapper/model.py         language-independent graph and type inference
 codemapper/flows.py         inter-procedural data flow
 codemapper/authorization.py scoped roles, snapshots and authorization graph assembly
+codemapper/authorization_wire.py shared authorization records for compact HTML output
 codemapper/role_adapters.py framework role declarations and entry requirements
 codemapper/auth_guards.py   branch-aware authorization conditions
 codemapper/includes.py      include/require path evaluation

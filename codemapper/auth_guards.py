@@ -5,6 +5,7 @@ Conditions describe enforced branches, not merely calls whose names sound like c
 ``enforce: true``, explicitly state that a standalone call fails closed.
 """
 import ast
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,8 @@ MAX_SOURCE = 4 * 1024 * 1024
 MAX_TOKENS = 250000
 MAX_STEPS = 30000
 MAX_EXPRESSION = 96
+MAX_EXPRESSION_TEXT = 4096
+MAX_EVIDENCE = 16
 TRUE = {'op': 'true'}
 FALSE = {'op': 'false'}
 
@@ -24,10 +27,31 @@ def unknown(reason):
     return {'op': 'unknown', 'value': reason, 'reason': reason}
 
 
+def _bounded_expression(value):
+    """Keep summaries small, including a single unusually long permission name."""
+    pending, count, text_size = [value], 0, 0
+    while pending:
+        item = pending.pop()
+        count += 1
+        text_size += sum(len(v) for v in item.values() if isinstance(v, str))
+        if count > MAX_EXPRESSION or text_size > MAX_EXPRESSION_TEXT:
+            # Different truncated conditions must not become apparent complements.
+            digest = hashlib.sha256()
+            for chunk in json.JSONEncoder(sort_keys=True, separators=(',', ':')).iterencode(value):
+                digest.update(chunk.encode('utf-8'))
+            result = unknown('Authorization condition expansion limit reached')
+            result['value'] += ': ' + digest.hexdigest()
+            return result
+        pending.extend(item.get('args', ()))
+        if 'arg' in item:
+            pending.append(item['arg'])
+    return value
+
+
 def negate(value):
     if value['op'] in ('true', 'false'):
         return FALSE if value['op'] == 'true' else TRUE
-    return value['arg'] if value['op'] == 'not' else {'op': 'not', 'arg': value}
+    return _bounded_expression(value['arg'] if value['op'] == 'not' else {'op': 'not', 'arg': value})
 
 
 def combine(op, *values):
@@ -47,7 +71,7 @@ def combine(op, *values):
     if not terms:
         return {'op': neutral}
     if len(terms) == 1:
-        return terms[0]
+        return _bounded_expression(terms[0])
     if op == 'any' and len(terms) == 2:
         left, right = [x.get('args', []) if x['op'] == 'all' else [x] for x in terms]
         common = [x for x in left if x in right]
@@ -55,9 +79,7 @@ def combine(op, *values):
         if len(a) == len(b) == 1 and a[0] == negate(b[0]):
             return combine('all', *common)
     result = {'op': op, 'args': terms}
-    if json.dumps(result).count('"op"') > MAX_EXPRESSION:
-        return unknown('Authorization condition expansion limit reached')
-    return result
+    return _bounded_expression(result)
 
 
 def _text(tokens):
@@ -462,17 +484,33 @@ class Walker:
         self.predicates, self.path, self.start, self.end = predicates, path, start, end
         self.lines, self.evidence, self.returns = {}, {}, []
         self.normal_returns, self.enforces = [], False
+        self.evidence_limited = False
+
+    def provenance(self, *groups):
+        """Bound explanatory citations without dropping any access condition."""
+        result = []
+        for group in groups:
+            for item in group:
+                if item in result:
+                    continue
+                if len(result) == MAX_EVIDENCE - 1:
+                    result.append({'path': self.path, 'line': self.start,
+                                   'detail': 'Additional authorization evidence omitted; conditions retained.'})
+                    self.evidence_limited = True
+                    return result
+                result.append(item)
+        return result
 
     def mark(self, start, end, condition, evidence):
+        evidence = self.provenance(evidence)
         for line in range(max(start, self.start), min(end, self.end) + 1):
             previous = self.lines.get(line)
             value = condition
             if previous is not None and previous != condition:
                 value = unknown('Several execution positions share this source line')
             self.lines[line] = value
-            for item in evidence:
-                if item not in self.evidence.setdefault(line, []):
-                    self.evidence[line].append(item)
+            if value['op'] != 'true':
+                self.evidence[line] = self.provenance(self.evidence[line], evidence) if line in self.evidence else evidence
 
     def walk(self, nodes, condition=TRUE, evidence=()):
         for node in nodes:
@@ -481,6 +519,7 @@ class Walker:
                 condition = self.walk(node['body'], condition, evidence)
                 continue
             if kind == 'if':
+                before = condition
                 self.mark(node['start'], node['header_end'], condition, evidence)
                 enforced = self.predicates.enforcement(node['condition'])
                 if enforced:
@@ -488,17 +527,20 @@ class Walker:
                     self.enforces = True
                 predicate = self.predicates.expression(node['condition'])
                 item = {'path': self.path, 'line': node['start'], 'detail': 'Branch: ' + _text(node['condition'])}
-                yes = self.walk(node['yes'], combine('all', condition, predicate), [*evidence, item])
-                no = self.walk(node['no'], combine('all', condition, negate(predicate)), [*evidence, item])
+                branch_evidence = self.provenance(evidence, [item])
+                yes = self.walk(node['yes'], combine('all', condition, predicate), branch_evidence)
+                no = self.walk(node['no'], combine('all', condition, negate(predicate)), branch_evidence)
                 condition = combine('any', yes, no)
-                evidence = [*evidence, item]
+                # A rejoining branch adds no requirement to later statements.
+                if condition != before:
+                    evidence = branch_evidence
                 continue
             if kind == 'opaque':
                 item = {'path': self.path, 'line': node['start'], 'detail': node['reason']}
                 condition = combine('all', condition, unknown('Unresolved ' + node['reason']))
-                self.mark(node['start'], node['end'], condition, [*evidence, item])
-                self.walk(node['body'], condition, [*evidence, item])
-                evidence = [*evidence, item]
+                evidence = self.provenance(evidence, [item])
+                self.mark(node['start'], node['end'], condition, evidence)
+                self.walk(node['body'], condition, evidence)
                 continue
             self.mark(node['start'], node['end'], condition, evidence)
             if kind in ('return', 'stop'):
@@ -518,8 +560,8 @@ class Walker:
                 if enforced:
                     self.enforces = True
                     condition = combine('all', condition, enforced)
-                    evidence = [*evidence, {'path': self.path, 'line': node['start'],
-                                           'detail': 'Enforced check: ' + _text(node['tokens'])}]
+                    evidence = self.provenance(evidence, [{'path': self.path, 'line': node['start'],
+                                                           'detail': 'Enforced check: ' + _text(node['tokens'])}])
         return condition
 
     def regions(self):
@@ -753,6 +795,9 @@ def analyze(B):
             try:
                 continuation = walker.walk(nodes)
                 regions = walker.regions()
+                if walker.evidence_limited:
+                    result['limitations'].append('Authorization evidence abbreviated in ' + rel + ':' + str(fn[2]) +
+                                                 '; access conditions are retained.')
                 if regions:
                     result['regions'][str(fid)] = regions
                 else:

@@ -163,3 +163,7 @@ review. Opaque policy code is never converted into a public-access claim.
 The authorization graph is capped at 200,000 edges and role imports at 10,000 rows/4 MiB. Source
 adapters and branch analysis also bound their inputs. Missing entries, failed parsing, excluded
 files and analysis limits prevent whole-application negative conclusions.
+
+Repeated conditions and evidence are stored once in the HTML and shared in the viewer. Long guard
+chains retain at most 16 evidence entries, including an explicit omission marker; their access conditions
+remain intact unless the separately reported expression limit is reached.

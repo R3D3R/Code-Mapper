@@ -24,7 +24,8 @@ class El extends Node {
   set className(v) { String(v).split(/\s+/).forEach(c => c && this.classList.add(c)); }
 }
 const ELS = {};
-globalThis.document = {getElementById: id => id === 'data' ? {textContent: data} : (ELS[id] || (ELS[id] = new El('div'))), createElement: t => new El(t), createTextNode: s => new Txt(s), addEventListener() {}, body: new El('body'), title: ''};
+const dataNode = {textContent:data};
+globalThis.document = {getElementById: id => id === 'data' ? dataNode : (ELS[id] || (ELS[id] = new El('div'))), createElement: t => new El(t), createTextNode: s => new Txt(s), addEventListener() {}, body: new El('body'), title: ''};
 Object.defineProperty(globalThis, 'navigator', {value: {}, configurable: true, writable: true}); globalThis.location = {hash: ''}; globalThis.history = {replaceState() {}}; globalThis.setTimeout = () => {};
 globalThis.URL = {createObjectURL: () => 'blob:'}; globalThis.Blob = class { constructor(p) { this.size = p.reduce((a, s) => a + s.length, 0); } };
 globalThis.Node = Node;
@@ -35,6 +36,7 @@ const t0 = Date.now();
 (0, eval)(code);
 const T = globalThis.__T;
 check(true, 'viewer loaded in ' + (Date.now() - t0) + ' ms');
+check(dataNode.textContent === '', 'raw embedded JSON text released');
 const {F, D, EN} = T;
 const step = (name, fn) => { try { const t = Date.now(); const r = fn(); check(r !== false, name + ' (' + (Date.now() - t) + ' ms)'); } catch (e) { check(false, name + ': ' + (e && e.stack || e)); } };
 const descendants = node => [node, ...(node.children || []).flatMap(descendants)];

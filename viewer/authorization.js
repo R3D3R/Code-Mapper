@@ -11,6 +11,47 @@
   const truth = {op:'true'};
   const all = args => ({op:'all', args:args.filter(Boolean)});
   const unique = values => [...new Set(values)];
+  function unpack(auth){
+    if (!auth || typeof auth !== 'object') throw new Error('Missing authorization graph');
+    if (!auth.encoding) return auth;
+    if (auth.encoding !== 'interned-v1') throw new Error('Unsupported authorization encoding: ' + auth.encoding);
+    const conditions = auth.conditions, items = auth.evidenceItems, sets = auth.evidenceSets;
+    const invalid = what => { throw new Error('Invalid authorization data: ' + what); };
+    if (![conditions, items, sets].every(Array.isArray)) invalid('missing shared pools');
+    const ref = (pool, id, label, end=pool.length) => {
+      if (!Number.isSafeInteger(id) || id < 0 || id >= end) invalid(label + ' reference ' + id);
+      return pool[id];
+    };
+    // Child references point backward, so one pass restores a shared acyclic graph.
+    for (let i = 0; i < conditions.length; i++){
+      const expr = conditions[i];
+      if (!expr || typeof expr !== 'object' || Array.isArray(expr) || typeof expr.op !== 'string') invalid('condition ' + i);
+      if ('args' in expr){
+        if (!Array.isArray(expr.args)) invalid('condition arguments ' + i);
+        for (let j = 0; j < expr.args.length; j++) expr.args[j] = ref(conditions, expr.args[j], 'child condition', i);
+      }
+      if ('arg' in expr) expr.arg = ref(conditions, expr.arg, 'child condition', i);
+    }
+    for (let i = 0; i < items.length; i++) if (!items[i] || typeof items[i] !== 'object' || Array.isArray(items[i])) invalid('evidence item ' + i);
+    for (let i = 0; i < sets.length; i++){
+      if (!Array.isArray(sets[i])) invalid('evidence set ' + i);
+      for (let j = 0; j < sets[i].length; j++) sets[i][j] = ref(items, sets[i][j], 'evidence item');
+    }
+    const rows = (values, field) => {
+      if (!Array.isArray(values)) invalid('row list');
+      for (const row of values){
+        if (!row || typeof row !== 'object' || Array.isArray(row)) invalid('row');
+        if ('evidence' in row) row.evidence = ref(sets, row.evidence, 'evidence set');
+        if (field && field in row) row[field] = ref(conditions, row[field], 'condition');
+      }
+    };
+    rows(auth.roles || []);
+    rows(auth.entries || [], 'requirement');
+    rows(auth.edges || [], 'requirement');
+    for (const fid in auth.regions || {}) rows(auth.regions[fid], 'condition');
+    delete auth.encoding; delete auth.conditions; delete auth.evidenceItems; delete auth.evidenceSets;
+    return auth;
+  }
   function wildcard(pattern, value){
     let p = 0, v = 0, star = -1, resume = 0;
     while (v < value.length){
@@ -76,9 +117,14 @@
         }
         case 'all': case 'any': {
           if (!Array.isArray(e.args)) return UNKNOWN;
-          const values = e.args.map(x => visit(x, depth + 1));
-          if (e.op === 'all') return values.includes(NO) ? NO : values.includes(UNKNOWN) ? UNKNOWN : values.includes(MAYBE) ? MAYBE : YES;
-          return values.includes(YES) ? YES : values.includes(UNKNOWN) ? UNKNOWN : values.includes(MAYBE) ? MAYBE : NO;
+          let result = e.op === 'all' ? YES : NO;
+          for (const child of e.args){
+            if (remaining <= 0) return UNKNOWN;
+            const value = visit(child, depth + 1);
+            if ((e.op === 'all' && value === NO) || (e.op === 'any' && value === YES)) return value;
+            if (value === UNKNOWN || (value === MAYBE && result !== UNKNOWN)) result = value;
+          }
+          return result;
         }
         default: return UNKNOWN;
       }
@@ -86,16 +132,57 @@
     return visit(expr || {op:'unknown'}, 0);
   }
 
-  function describe(expr, depth){
-    depth = depth || 0;
-    if (!expr || depth > 12) return 'unresolved requirement';
-    if (expr.op === 'all' || expr.op === 'any') return (expr.args || []).map(x => '(' + describe(x, depth + 1) + ')').join(expr.op === 'all' ? ' AND ' : ' OR ') || (expr.op === 'all' ? 'no additional requirement' : 'never permitted');
-    if (expr.op === 'not') return 'NOT (' + describe(expr.arg, depth + 1) + ')';
-    if (expr.op === 'true') return 'no additional requirement';
-    if (expr.op === 'false') return 'access denied';
-    if (expr.op === 'authenticated') return 'authenticated';
-    if (expr.op === 'unknown') return 'unknown: ' + (expr.reason || expr.value || 'unresolved policy');
-    return expr.op + ': ' + String(expr.value || '') + ('equals' in expr ? ' = ' + String(expr.equals) : '');
+  function describe(expr){
+    const pieces = []; let remaining = 4000, nodes = 200, limited = false;
+    const add = text => { text = String(text); if (text.length > remaining) limited = true; pieces.push(text.slice(0, remaining)); remaining -= Math.min(remaining, text.length); };
+    function visit(e, depth){
+      if (!e || depth > 12 || nodes-- <= 0){ limited = true; add('unresolved requirement'); return; }
+      if (e.op === 'all' || e.op === 'any'){
+        if (!Array.isArray(e.args)){ add('unresolved requirement'); return; }
+        if (!e.args.length){ add(e.op === 'all' ? 'no additional requirement' : 'never permitted'); return; }
+        let first = true;
+        for (const child of e.args){
+          if (remaining <= 0 || nodes <= 0){ limited = true; break; }
+          if (!first) add(e.op === 'all' ? ' AND ' : ' OR '); first = false;
+          add('('); visit(child, depth + 1); add(')');
+        }
+      } else if (e.op === 'not'){ add('NOT ('); visit(e.arg, depth + 1); add(')'); }
+      else if (e.op === 'true') add('no additional requirement');
+      else if (e.op === 'false') add('access denied');
+      else if (e.op === 'authenticated') add('authenticated');
+      else if (e.op === 'unknown') add('unknown: ' + (e.reason || e.value || 'unresolved policy'));
+      else add(e.op + ': ' + String(e.value || '') + ('equals' in e ? ' = ' + String(e.equals) : ''));
+    }
+    visit(expr, 0);
+    return pieces.join('') + (limited ? ' … (description limited)' : '');
+  }
+
+  function contextTerms(auth, opts){
+    auth = unpack(auth);
+    opts = opts || {};
+    const maxVisits = Math.max(1, Math.min(100000, opts.maxVisits || 20000));
+    const maxTerms = Math.max(1, Math.min(1000, opts.maxTerms || 100));
+    const terms = new Map(), seen = new WeakSet();
+    let visited = 0, truncated = false;
+    function visit(e, depth){
+      if (!e || typeof e !== 'object' || seen.has(e)) return true;
+      if (visited >= maxVisits || depth > 64){ truncated = true; return false; }
+      seen.add(e); visited++;
+      if (e.op === 'context'){
+        if (!terms.has(e.value) && terms.size >= maxTerms){ truncated = true; return false; }
+        if (!terms.has(e.value) || 'equals' in e) terms.set(e.value, e);
+      }
+      if (Array.isArray(e.args)) for (const child of e.args) if (!visit(child, depth + 1)) return false;
+      if (e.arg && !visit(e.arg, depth + 1)) return false;
+      return true;
+    }
+    function* roots(){
+      for (const row of auth.entries || []) yield row.requirement;
+      for (const row of auth.edges || []) yield row.requirement;
+      for (const fid in auth.regions || {}) for (const row of auth.regions[fid]) yield row.condition;
+    }
+    for (const expr of roots()) if (!visit(expr, 0)) break;
+    return {terms:[...terms.values()], visited, truncated};
   }
 
   function regionRequirements(auth, fid, line){
@@ -146,6 +233,7 @@
   }
 
   function forward(auth, roleIds, opts){
+    auth = unpack(auth);
     opts = options(opts);
     const p = principal(selected(auth, roleIds)), out = result(), outgoing = new Map(), targets = new Map();
     const goal = opts.target === undefined ? null : targetAt(auth, opts.target, opts.targetLine);
@@ -197,6 +285,7 @@
   }
 
   function backward(auth, targetFid, roleIds, opts){
+    auth = unpack(auth);
     opts = options(opts);
     const rows = selected(auth, roleIds || []);
     const principals = rows.length ? [principal(rows)] : (auth.roles || []).map(r => principal([r]));
@@ -242,5 +331,5 @@
     }
     return out;
   }
-  return {principal, evaluate, describe, forward, backward, regionRequirements};
+  return {unpack, principal, evaluate, describe, contextTerms, forward, backward, regionRequirements};
 });

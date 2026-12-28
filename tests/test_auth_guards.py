@@ -511,6 +511,56 @@ backward:A.backward(p.auth,p.target,[p.role],{})}));"""
         self.assertEqual(predicate.expression(csharp.lex("current_user_can('edit_posts') !== false")), expected)
         self.assertEqual(predicate.expression(csharp.lex('"current_user_can"'))['op'], 'unknown')
 
+    def test_rejoining_branches_keep_output_linear_and_evidence_relevant(self):
+        sizes = []
+        for count in (100, 400):
+            source = ("<?php function run() {\nif (!current_user_can('edit_posts')) return;\n" +
+                      ''.join(f'if ($item_{i}) {{\n process_item();\n}}\n' for i in range(count)) +
+                      'save_post();\n}')
+            result = self.scan(source)
+            sizes.append(len(json.dumps(result)))
+            self.assertEqual(at(result, 3 * count + 3), {'op': 'permission', 'value': 'edit_posts'})
+            rows = result['regions']['0']
+            self.assertLessEqual(max(len(row['evidence']) for row in rows), 2)
+            self.assertEqual([item['line'] for item in rows[-1]['evidence']], [2])
+        self.assertLess(sizes[1], sizes[0] * 4.1)
+        self.assertLess(sizes[1], 300000)
+
+    def test_evidence_limit_preserves_every_access_condition(self):
+        count = auth_guards.MAX_EVIDENCE * 2
+        source = ("<?php function run() {\n" +
+                  ''.join(f"if (!current_user_can('cap_{i}')) return;\n" for i in range(count)) +
+                  'save_post();\n}')
+        result = self.scan(source)
+        condition = at(result, count + 2)
+        self.assertEqual(condition, {'op': 'all', 'args': [
+            {'op': 'permission', 'value': f'cap_{i}'} for i in range(count)]})
+        rows = result['regions']['0']
+        self.assertLessEqual(max(len(row['evidence']) for row in rows), auth_guards.MAX_EVIDENCE)
+        self.assertIn('conditions retained', rows[-1]['evidence'][-1]['detail'])
+        self.assertTrue(any('evidence abbreviated' in item for item in result['limitations']))
+
+    def test_large_conditions_stay_bounded_and_unknowns_remain_distinct(self):
+        first = {'op': 'permission', 'value': 'a' * (auth_guards.MAX_EXPRESSION_TEXT + 1)}
+        second = {'op': 'permission', 'value': 'b' * (auth_guards.MAX_EXPRESSION_TEXT + 1)}
+        left, right = (combine('all', TRUE, value) for value in (first, second))
+        self.assertEqual(left['op'], 'unknown')
+        self.assertEqual(right['op'], 'unknown')
+        self.assertNotEqual(left, right)
+        self.assertEqual(combine('all', left, auth_guards.negate(right))['op'], 'all')
+        self.assertEqual(auth_guards.negate(first)['op'], 'unknown')
+        source = ("<?php function run() {\n" +
+                  ''.join(f"if (!current_user_can('cap_{i}')) return;\n" for i in range(300)) +
+                  'save_post();\n}')
+        result = self.scan(source)
+        final = at(result, 302)
+        self.assertIn('Authorization condition expansion limit reached', json.dumps(final))
+        self.assertNotEqual(final, TRUE)
+        for row in result['regions']['0']:
+            self.assertLessEqual(json.dumps(row['condition']).count('"op"'), auth_guards.MAX_EXPRESSION)
+            self.assertLess(len(json.dumps(row['condition'])), 8000)
+            self.assertLessEqual(len(row['evidence']), auth_guards.MAX_EVIDENCE)
+
 
 if __name__ == '__main__':
     unittest.main()

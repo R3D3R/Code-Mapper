@@ -87,7 +87,7 @@ h2{font-size:16px;margin:22px 0 8px}
   <div class="stats" id="stats"></div>
   <nav id="tabs"></nav>
 </header>
-<main id="main"></main>
+<main id="main"><p class="hint">Loading map data…</p></main>
 <aside id="drawer" aria-hidden="true">
   <div id="dhead"><button id="dback" title="Back">←</button><div class="t" id="dtitle"></div><button id="dlink" title="Copy a link to this panel (the part after #; add it to the address of your copy of this map)">link</button><button id="dclose" title="Close">✕</button></div>
   <div id="dbody"></div>
@@ -97,7 +97,11 @@ h2{font-size:16px;margin:22px 0 8px}
 /*__AUTH_ENGINE__*/
 (function(){
 'use strict';
-const D = JSON.parse(document.getElementById('data').textContent);
+const dataNode = document.getElementById('data');
+let D;
+try { D = JSON.parse(dataNode.textContent); if (D.auth) CodeMapperAuth.unpack(D.auth); }
+catch (error){ document.getElementById('main').textContent = 'This map could not be loaded: ' + error.message + '. Regenerate it with the current Code-Mapper version.'; return; }
+finally { dataNode.textContent = ''; } // Release raw JSON after parsing the structured data.
 const REFCFG = D.ref || null, TX = Object.assign({}, D.texts || {});
 const T = (k, d) => TX[k] || d;
 // Render string children as text nodes to keep source snippets literal.
@@ -863,10 +867,9 @@ R.roles = () => {
     }));
   };
   const scope = h('select', {onchange:e => { AUTHQ.scope = e.target.value; AUTHQ.roles.clear(); AUTHQ.context = {}; AUTHQ.target = null; AUTHQ.line = null; go('roles'); }}, scopes.map(s => h('option', {value:s}, s))); scope.value = AUTHQ.scope;
-  const terms = new Map(), pending = [...(auth.entries || []).map(e => e.requirement), ...(auth.edges || []).map(e => e.requirement), ...Object.values(auth.regions || {}).flat().map(r => r.condition)];
-  let visits = 0;
-  while (pending.length && visits++ < 20000){ const e = pending.pop(); if (!e) continue; if (e.op === 'context') terms.set(e.value, e); if (e.args) pending.push(...e.args); if (e.arg) pending.push(e.arg); }
-  contextBox.replaceChildren(...[...terms].slice(0, 100).map(([name, expr]) => {
+  const contextScan = CodeMapperAuth.contextTerms(auth), terms = contextScan.terms;
+  contextBox.replaceChildren(...terms.map(expr => {
+    const name = expr.value;
     const label = CodeMapperAuth.describe(expr);
     if ('equals' in expr){
       const input = h('input', {type:'search', placeholder:'Actual value, or leave unknown', oninput:e => {
@@ -896,7 +899,7 @@ R.roles = () => {
   main.append(h('p', {class:'hint'}, 'Choose a role or combine roles from one application. Search forward to security-relevant operations, or choose a destination and search backward to entry points and roles. Results evaluate the extracted authorization requirements; they are static candidates, not verified execution or input-control claims.'),
     h('div', {class:'toolbar'}, h('label', null, 'Application ', scope), h('button', {class:'btn', onclick:() => download('roles.json', JSON.stringify({version:1, roles:auth.roles}, null, 2), 'application/json')}, 'Export role profiles')),
     h('div', {class:'cols'}, h('div', {class:'box'}, h('b', null, 'Role / access profile'), roleBox), authTargetPicker()),
-    terms.size ? h('details', null, h('summary', null, 'Resource and request facts (' + terms.size + ')'), h('p', {class:'hint'}, 'Leave facts unknown unless they are established for the scenario being reviewed. These selections are assumptions, not facts extracted from the project.'), contextBox) : null,
+    terms.length || contextScan.truncated ? h('details', null, h('summary', null, 'Resource and request facts (' + terms.length + (contextScan.truncated ? ', limited' : '') + ')'), h('p', {class:'hint'}, 'Leave facts unknown unless they are established for the scenario being reviewed. These selections are assumptions, not facts extracted from the project.'), contextScan.truncated ? h('p', {class:'hint'}, 'The context selector reached its scan/display limit. Unlisted facts remain unknown; path searches still evaluate their requirements.') : null, contextBox) : null,
     h('div', {class:'toolbar'}, h('label', null, compare, 'Backward: compare each profile in this application'), h('label', null, denied, 'Include denied paths'), h('label', null, 'Maximum calls ', depth)),
     h('div', {class:'toolbar'}, h('button', {class:'btn', onclick:() => run(false)}, 'Find paths from selected roles'), h('button', {class:'btn', onclick:() => run(true)}, 'Find roles and entries reaching destination'),
       h('button', {class:'btn', onclick:() => { AUTHQ.target = null; AUTHQ.line = null; go('roles'); }}, 'Clear destination')),

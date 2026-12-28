@@ -1,6 +1,9 @@
 /* Authorization graph regressions, using the exact engine embedded in the viewer. */
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const A = require('../viewer/authorization.js');
 const yes = {op:'true'}, authn = {op:'authenticated'};
 const perm = value => ({op:'permission', value});
@@ -156,5 +159,66 @@ test('malformed or deeply nested expressions remain unknown', () => {
   assert.equal(A.evaluate({op:'unsupported'},p),'unknown');
   let e = yes; for (let i=0;i<100;i++) e = not(e);
   assert.equal(A.evaluate(e,p),'unknown');
+});
+test('wide conditions stop at the evaluation budget without mapping every child', () => {
+  let reads = 0;
+  const children = new Proxy(Array(100000).fill(yes), {get(target, property){
+    if (/^\d+$/.test(String(property)) && ++reads > 2500) throw new Error('Visited children beyond the budget');
+    return Reflect.get(target, property);
+  }});
+  const expr = {op:'all',args:children}, p = A.principal([role('editor')]);
+  assert.equal(A.evaluate(expr,p),'unknown');
+  assert(reads <= 2000);
+  reads = 0;
+  const description = A.describe(expr);
+  assert(description.length <= 4050 && description.includes('description limited'));
+  assert(reads <= 200);
+});
+test('context discovery stops before copying large expression trees or later roots', () => {
+  let reads = 0;
+  const children = new Proxy(Array(100000).fill(null), {get(target, property){
+    if (/^\d+$/.test(String(property))){ reads++; if (reads > 20) throw new Error('Read beyond context display limit'); return {op:'context',value:'resource_' + property}; }
+    return Reflect.get(target, property);
+  }});
+  const data = graph({entries:[entry(0,0,{op:'all',args:children})]});
+  Object.defineProperty(data,'edges',{get(){throw new Error('Loaded later graph roots after reaching context cap');}});
+  const scan = A.contextTerms(data,{maxTerms:8,maxVisits:50});
+  assert.equal(scan.terms.length,8);
+  assert(scan.truncated && reads <= 9);
+});
+test('shared context objects are visited once without expanding duplicate trees', () => {
+  const condition = and({op:'context',value:'owns_item'},perm('edit'));
+  const data = graph({edges:Array.from({length:20000},(_,i) => edge(i,i+1,condition))});
+  const scan = A.contextTerms(data,{maxVisits:10});
+  assert.equal(scan.terms.length,1);
+  assert.equal(scan.visited,4);
+  assert(!scan.truncated);
+});
+test('interned authorization data restores shared aliases for both path directions', () => {
+  const packed = () => ({version:1,encoding:'interned-v1',conditions:[perm('edit'),{op:'all',args:[0]}],
+    evidenceItems:[{path:'app.py',line:4,detail:'permission guard'}],evidenceSets:[[0]],
+    roles:[role('editor',['edit'],{evidence:0})],entries:[entry(0,0,1,{evidence:0})],
+    edges:[edge(0,1,1,{evidence:0})],regions:{0:[{start:1,end:20,condition:0,evidence:0}]}});
+  const restored = A.unpack(packed());
+  assert.equal(restored.encoding,undefined);
+  assert.strictEqual(restored.entries[0].requirement,restored.edges[0].requirement);
+  assert.strictEqual(restored.entries[0].requirement.args[0],restored.regions[0][0].condition);
+  assert.strictEqual(restored.roles[0].evidence,restored.edges[0].evidence);
+  assert.equal(endPaths(A.forward(packed(),['editor'],{target:1}),1)[0].status,'allowed');
+  assert.equal(A.backward(packed(),1,['editor']).paths[0].status,'allowed');
+  const invalid = packed(); invalid.conditions[1].args[0] = 1;
+  assert.throws(() => A.unpack(invalid),/child condition reference/);
+  const missing = packed(); missing.entries[0].evidence = 5;
+  assert.throws(() => A.unpack(missing),/evidence set reference/);
+});
+test('viewer startup releases JSON and reports malformed payloads instead of staying blank', () => {
+  const template = fs.readFileSync(path.join(__dirname,'../viewer/template.html'),'utf8');
+  const script = template.match(/<script>([\s\S]*?)<\/script>/)[1].replace('/*__AUTH_ENGINE__*/',fs.readFileSync(path.join(__dirname,'../viewer/authorization.js'),'utf8'));
+  for (const payload of ['{broken',JSON.stringify({auth:{encoding:'interned-v1',conditions:[],evidenceItems:[],evidenceSets:[],entries:[{requirement:0}]}})]){
+    const data = {textContent:payload}, main = {textContent:''};
+    vm.runInNewContext(script,{document:{getElementById:id => id === 'data' ? data : main}},{timeout:2000});
+    assert.match(main.textContent,/This map could not be loaded/);
+    assert.equal(data.textContent,'');
+  }
 });
 console.log(count + ' authorization search tests passed');

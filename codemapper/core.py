@@ -660,7 +660,9 @@ def run(root, opts):
             ('Stored data reads/writes', len(STORE))]),
     }
     DATA['totals'] = {k: v for k, v in DATA['totals'].items() if v or k in ('Files', 'Functions & methods', 'Entry points')}
-    data_json = json.dumps(DATA, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
+    from .authorization_wire import pack as pack_authorization
+    payload = dict(DATA, auth=pack_authorization(auth))
+    data_json = json.dumps(payload, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
     for secret in {B.root, os.path.dirname(B.root), os.path.expanduser('~')} - {'', '/'}:
         if secret and len(secret) > 3 and secret in data_json:
             where = [f[0] for f in files if secret in (open(os.path.join(B.root, f[0]), encoding='utf-8', errors='replace').read() if f[2] < 200000 else '')][:5]
