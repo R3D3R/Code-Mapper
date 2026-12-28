@@ -10,7 +10,7 @@ const html = fs.readFileSync(file, 'utf8');
 const data = html.match(/<script type="application\/json" id="data">([\s\S]*?)<\/script>/)[1];
 let code = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const k = code.lastIndexOf('})();');
-code = code.slice(0, k) + 'globalThis.__T = {F, D, CL, FILES, EN, TABS, search, pathTo, renderPath, GATES, ROLES, CONN, AUTHQ, openAuthPath, go, main, findEntries, openFn, openFlow, openRoute, openHook, openFile, openClass, openLink, byKey, fnKey, noLoginSurface, EXPORTS, capInfo, clientSide, fnName, LINK: () => LINK};\n' + code.slice(k);
+code = code.slice(0, k) + 'globalThis.__T = {F, D, CL, FILES, EN, TABS, search, pathTo, renderPath, GATES, ROLES, CONN, go, main, findEntries, openFn, openFlow, openRoute, openHook, openFile, openClass, openLink, byKey, fnKey, noLoginSurface, EXPORTS, capInfo, clientSide, fnName, LINK: () => LINK};\n' + code.slice(k);
 
 class Node {}
 class Txt extends Node { constructor(s) { super(); this.t = s; this.children = []; } get textContent() { return this.t; } }
@@ -40,38 +40,6 @@ const step = (name, fn) => { try { const t = Date.now(); const r = fn(); check(r
 const descendants = node => [node, ...(node.children || []).flatMap(descendants)];
 
 T.TABS.forEach(([k]) => step('tab ' + k, () => { T.go(k); return T.main.children.length > 0; }));
-step('role forward/backward controls and source evidence', () => {
-  if (!D.auth || !D.auth.roles.length) return true;
-  const click = label => {
-    const button = descendants(T.main).find(n => n.tagName === 'button' && n.textContent === label);
-    if (!button || !button.on.click) throw new Error('Missing role control: ' + label);
-    button.on.click({stopPropagation(){}});
-  };
-  T.go('roles');
-  click('Find paths from selected roles');
-  if (!T.main.textContent.includes('candidate paths')) throw new Error('Forward role search did not render results');
-  const entry = D.auth.entries.find(e => e.fid >= 0);
-  if (entry){
-    T.AUTHQ.scope = entry.scope; T.AUTHQ.target = entry.fid; T.AUTHQ.line = null; T.AUTHQ.allRoles = true;
-    T.go('roles'); click('Find roles and entries reaching destination');
-    if (!T.main.textContent.includes('candidate paths')) throw new Error('Backward role search did not render results');
-    const result = globalThis.CodeMapperAuth.backward(D.auth, entry.fid, [], {maxPaths:20});
-    if (result.paths.length){
-      T.openAuthPath(result.paths[0]);
-      if (!ELS.dbody.textContent.includes('Source evidence') || !ELS.dbody.textContent.includes('Input control is a separate question')) throw new Error('Role path evidence panel is incomplete');
-    }
-    T.go('roles'); click('Clear destination');
-    if (T.AUTHQ.target !== null || !T.main.textContent.includes('No destination selected')) throw new Error('Destination did not clear');
-  }
-  const exported = JSON.parse(T.EXPORTS.find(([name]) => name === 'roles.json')[2]());
-  if (exported.version !== 1 || exported.roles.length !== D.auth.roles.length) throw new Error('Role export lost profiles');
-});
-step('permission annotations do not invent a privilege ladder', () => {
-  for (const name of ['edit_posts', 'unlisted_permission']){
-    const info = T.capInfo('current_user_can', JSON.stringify(name));
-    if (info && /administrator-level|Editor\+|nobody/.test(info[1])) throw new Error('Permission hint invents role access: ' + info[1]);
-  }
-});
 const pick = (n, max) => { if (full || n <= max) return [...Array(n).keys()]; const out = []; for (let i = 0; i < max; i++) out.push(Math.floor(i * n / max)); return out; };
 step('open functions', () => { pick(F.length, 3000).forEach(i => T.openFn(i)); });
 step('open flows', () => { pick(D.flows.length, 2000).forEach(i => T.openFlow(i)); });

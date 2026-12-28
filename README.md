@@ -106,7 +106,6 @@ labels in the viewer and exports.
 | `-p NAME`, `--profile NAME` | Use a framework profile (repeatable). Default: detected from the source. |
 | `--also-detect` | With `-p`, also add profiles that are detected. |
 | `-x FILE.json`, `--extra-profile FILE.json` | Merge your own profile on top (extra sinks, sanitisers, checks, include constants …). |
-| `--roles FILE.json` | Load a reviewed permission snapshot for role-aware searches; replaces matching roles within their application scope. |
 | `-e PATH`, `--exclude PATH` | Leave out a path or glob, relative to the source folder (repeatable). |
 | `-eF FOLDER [FOLDER ...]`, `--exclude-folder` | Leave out matching folders and their contents. Accepts multiple paths or globs; repeatable. |
 | `-ef FILE [FILE ...]`, `--exclude-file` | Leave out matching files. Accepts multiple paths or globs; repeatable. |
@@ -147,10 +146,6 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
 * **Connections** – weighted shortest paths between any two functions, following calls, includes, hooks,
   events, dispatchers (routers calling handlers), callbacks and subclass overrides. Under each path a gate
   box lists the permission, login and request-forgery checks before and after each call.
-* **Roles & paths** – select roles to search forward to functions or security-relevant calls, or select a
-  destination and search backward to entry points and roles. Paths show enforced requirements, source
-  evidence, role provenance, and unresolved conditions. Multiple roles can be combined within one
-  application. See [role-aware analysis](docs/AUTHORIZATION.md) for framework coverage and snapshots.
 * **Inputs, checks & sinks** – every request read, check and security-relevant call.
 * **Data flows** – inter-procedural flows from request data (and second-order stored data such as session,
   options, cache) to sinks: SQL, commands, code evaluation, deserialisation, files, outbound HTTP, redirects,
@@ -175,9 +170,7 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
    (routing YAML, `urls.py`, route files, attributes, plugin manifests …) to list entry points and their gates,
    and adds dispatcher edges from the framework's router to the handlers.
 4. **Flows** – parameter summaries are combined across calls and hooks to follow each source to its sinks.
-5. **Authorization** – framework adapters collect scoped roles and entry requirements; branch analysis
-   attaches conditions to individual call sites. Bounded searches retain alternate paths and explicit unknowns.
-6. **View** – the data and search engine are embedded in one offline HTML file.
+5. **View** – everything is embedded as JSON in `viewer/template.html`.
 
 ### Profiles
 
@@ -200,11 +193,6 @@ See [docs/PROFILES.md](docs/PROFILES.md) for every key, and
 [codemapper/frameworks/__init__.py](codemapper/frameworks/__init__.py) for writing a framework module.
 
 ## Accuracy and limits
-
-* Role results describe static paths under the selected facts. Defaults, application declarations and
-  supplied deployment snapshots are labelled separately. Custom policies, ownership, tenant state,
-  dynamic middleware and uncertain call targets can leave paths conditional or unknown. A missing
-  path does not prove inaccessibility, and a call path does not prove control of a sink argument.
 
 * If multiple independent applications use the same language in the selected tree, Code-Mapper stops
   and lists their roots. Scan each application separately or exclude the others; their route settings
@@ -247,16 +235,12 @@ codemap.py                  command line
 codemapper/core.py          pipeline: files, extractors, linking, frameworks, flows, checks, output
 codemapper/model.py         language-independent graph and type inference
 codemapper/flows.py         inter-procedural data flow
-codemapper/authorization.py scoped roles, snapshots and authorization graph assembly
-codemapper/role_adapters.py framework role declarations and entry requirements
-codemapper/auth_guards.py   branch-aware authorization conditions
 codemapper/includes.py      include/require path evaluation
 codemapper/extractors/      C, Python (ast), C#, classic ASP extractors
 codemapper/frameworks/      framework modules (entry points, gates, dispatchers, roles, checks)
 engine/php/extract.php      PHP extractor (PHP tokenizer)
 profiles/                   language and framework profiles
 viewer/template.html        the map viewer
-viewer/authorization.js      offline role evaluation and forward/backward search
 tests/                      fixtures, known-answer tests, viewer smoke test
 ```
 

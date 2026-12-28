@@ -16,18 +16,6 @@ SCALARS = {'string', 'int', 'integer', 'float', 'bool', 'boolean', 'array', 'mix
            'iactionresult', 'actionresult'}
 
 
-class _SiteEdges(dict):
-    """Keep every call site while retaining the compact legacy adjacency tables."""
-
-    def __init__(self, kind, sites):
-        super().__init__()
-        self.kind, self.sites = kind, sites
-
-    def setdefault(self, target, line):
-        self.sites.add((target, line, self.kind))
-        return super().setdefault(target, line)
-
-
 class Model:
     """Shared graph tables; file, class and function IDs are stable list indices."""
 
@@ -442,7 +430,6 @@ class Model:
         # C/Q/A/R/O: resolved calls, probable calls, ambiguous names, references, overrides.
         # Edge rows alternate target IDs and source lines; A uses unresolved names instead.
         self.C, self.Q, self.A, self.R, self.O = [], [], [], [], []
-        self.CALL_SITES = []  # Per caller: (target, line, edge kind), without target-only deduplication.
         # G/S/K are per-function guards, request sources and security-relevant calls.
         self.G, self.S, self.K = [], [], []
         self.HF = collections.defaultdict(list)
@@ -457,9 +444,7 @@ class Model:
             lang = self.lang(fid)
             fi = F[fid][1]
             myc = F[fid][4]
-            sites = set()
-            calls, prob, refs, ovr = [_SiteEdges(kind, sites) for kind in ('call', 'probable', 'ref', 'override')]
-            amb = {}
+            calls, prob, amb, refs, ovr = {}, {}, {}, {}, {}
             for name, line in fa.get('c', []):
                 ids = self.functions_named(name, fid)
                 if ids:
@@ -562,7 +547,6 @@ class Model:
             self.A.append([v for k, l in amb.items() for v in (k, l)])
             self.R.append(flat(refs))
             self.O.append(flat(ovr))
-            self.CALL_SITES.append(sorted(sites, key=lambda row: (row[1], row[0], row[2])))
             self.G.append([[g, a, l] for g, a, l in fa.get('g', [])])
             self.S.append([[k, key, l] for k, key, l in fa.get('src', [])])
             self.K.append([[cat, what, l, txt] for cat, what, l, txt in fa.get('k', [])])

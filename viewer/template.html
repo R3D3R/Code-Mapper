@@ -94,7 +94,6 @@ h2{font-size:16px;margin:22px 0 8px}
 </aside>
 <script type="application/json" id="data">__DATA__</script>
 <script>
-/*__AUTH_ENGINE__*/
 (function(){
 'use strict';
 const D = JSON.parse(document.getElementById('data').textContent);
@@ -295,10 +294,9 @@ function openFn(id){
     h('div', {class:'toolbar'},
       h('button', {class:'btn', onclick: () => findEntries(id, reachBox)}, 'Which entry points reach this?'),
       h('button', {class:'btn', onclick: () => { CONN.from = id; go('conn'); }}, 'Use as path start'),
-      h('button', {class:'btn', onclick: () => { CONN.to = id; go('conn'); }}, 'Use as path end'),
-      D.auth ? h('button', {class:'btn', onclick:() => { AUTHQ.target = id; AUTHQ.line = null; go('roles'); }}, 'Find roles reaching this') : null),
+      h('button', {class:'btn', onclick: () => { CONN.to = id; go('conn'); }}, 'Use as path end')),
     reachBox,
-    roles.length ? H5('Entry registrations') : null, roles.length ? list(roles, r => h('div', {class:'row'}, r)) : null,
+    roles.length ? H5('Entry-point roles') : null, roles.length ? list(roles, r => h('div', {class:'row'}, r)) : null,
     D.changed[id] ? H5('Changed in ' + D.version + ' (from its docblock)') : null, D.changed[id] ? list(D.changed[id], c => h('div', {class:'row'}, h('span', {class:'pill p-new', style:'margin-left:0'}, c[0]), c[1])) : null,
     D.xNote[id] ? H5('Dispatcher') : null, D.xNote[id] ? h('div', {class:'row'}, D.xNote[id] + ' — ' + D.X[id].length / 2 + ' registered handlers (followed in Connections as "dispatcher" edges).') : null,
     ...fnFlowSections(id),
@@ -404,13 +402,17 @@ function openFile(fi){
 const main = document.getElementById('main');
 
 const R = {};
-/* Check annotations describe observed calls; Roles & paths evaluates their conditions. */
+/* ---------------- checks: capability → lowest default role, nonce / login checks (profile driven) ---------------- */
+const ROLE_NAMES = D.roles.map(r => r[0]);
+let _capRole;
+function capRoleIdx(c){ if (!_capRole){ _capRole = new Map(); D.roles.forEach(([r, caps], i) => caps.forEach(cp => { if (!_capRole.has(cp)) _capRole.set(cp, i); })); } return _capRole.has(c) ? _capRole.get(c) : -1; }
+const cap1 = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const CAPG = D.capcfg.guards || {}, CAPP = Object.entries(D.capcfg.prefix || {}).sort((a, b) => b[0].length - a[0].length);
 function capInfo(g, a){
   const gl = g.replace(/^->/, '').toLowerCase();
   if (nonceRx && nonceRx.test(gl)) return ['p-tag', 'request forgery check (not a permission)'];
   if (loginRx && loginRx.test(gl)) return ['p-warn', 'login check'];
-  if (gl === 'is_super_admin') return ['p-tag', 'super-admin check'];
+  if (gl === 'is_super_admin') return ['p-ok', 'super admin'];
   const pt = /->cap->(\w+)/.exec(a || '');
   if (pt) return ['p-tag', 'post type capability ' + pt[1] + ' (role depends on the post type)'];
   const args = (a || '').split(/,(?![^(\[]*[)\]])/), ai = CAPG[gl] !== undefined ? CAPG[gl] : 0;
@@ -419,7 +421,13 @@ function capInfo(g, a){
   const cap = m[1];
   const pre = CAPP.find(([p]) => cap.startsWith(p));
   if (pre) return ['p-warn', cap + ': ' + pre[1]];
-  return ['p-tag', cap + ((D.metacaps || {})[cap] ? ': object-dependent capability; see Roles & paths' : ': permission check; see Roles & paths')];
+  if (!D.roles.length) return ['p-tag', cap];
+  if (cap === 'exist') return ['p-warn', 'exist: every user (WP_User::has_cap grants it)'];
+  const meta = (D.metacaps || {})[cap], prims = (meta || [cap]).filter(c => c !== 'do_not_allow');
+  const lv = prims.map(capRoleIdx).filter(x => x >= 0);
+  if (!lv.length) return ['p-ok', cap + ': ' + (prims.length ? 'not in default roles (administrator-level or custom roles)' : 'nobody (do_not_allow)')];
+  const lo = Math.min(...lv), hi = Math.max(...lv);
+  return [lo <= 1 ? 'p-warn' : 'p-ok', cap + ': ' + cap1(ROLE_NAMES[lo]) + '+' + (meta && hi > lo ? ' (up to ' + cap1(ROLE_NAMES[hi]) + ', depending on the object)' : ''), prims.join(', ')];
 }
 function guardChip(gn, a, extra){ const ci = capInfo(gn, a);
   return h('span', {style:'display:inline-flex;align-items:center;gap:3px', class: extra || ''}, h('code', null, gn + '(' + a + ')'), ci ? h('span', {class:'pill ' + ci[0], title: ci[2] ? 'may require: ' + ci[2] : ''}, ci[1]) : null); }
@@ -470,8 +478,7 @@ function openFlow(i){
     h('p', {class:'meta'}, 'Sanitisers are the escaping, sanitising or casting functions applied anywhere along the chain. A listed sanitiser may not suit the sink (' + T('sanitiser_caveat', 'for example HTML escaping before SQL') + '). Read the code to confirm.'),
     h('div', {class:'toolbar'},
       h('button', {class:'btn', onclick: () => findEntries(r[1], reach)}, 'Which entry points reach ' + fnName(r[1]) + '?'),
-      h('button', {class:'btn', onclick: () => { CONN.from = r[1]; CONN.to = s[0]; go('conn'); }}, 'Open as a path in Connections'),
-      D.auth ? h('button', {class:'btn', onclick:() => { AUTHQ.target = s[0]; AUTHQ.line = s[1]; go('roles'); }}, 'Find roles reaching sink operation') : null),
+      h('button', {class:'btn', onclick: () => { CONN.from = r[1]; CONN.to = s[0]; go('conn'); }}, 'Open as a path in Connections')),
     reach], () => openFlow(i));
 }
 const DF = {src: '', cat: '', noSan: true, ovr: false, fn: null};
@@ -676,9 +683,8 @@ function graphEdges(){ const E = [];
     (FIRESOF().get(u) || []).forEach(([hi, l]) => hookListeners(hi).forEach(x => { if (x[2] >= 0) E.push([u, x[2], 'hook:' + HK[hi][0], l]); })); });
   return E; }
 function nodeRow(i){ const f = F[i]; return [i, fnName(i), isTop(i) ? 'top-level' : f[4] >= 0 ? 'method' : 'function', f[4] >= 0 ? CL[f[4]][1] : '', FILES[f[1]][0], f[2], f[3], FILES[f[1]][1], (ROLES().get(i) || []).join(' | '), f[6], ((D.cTu || {})[i] || []).join(' | ')]; }
-const NODE_COLS = ['id', 'name', 'kind', 'class', 'file', 'line', 'end', 'subsystem', 'entry_registrations', 'since', 'translation_units'];
+const NODE_COLS = ['id', 'name', 'kind', 'class', 'file', 'line', 'end', 'subsystem', 'entry_roles', 'since', 'translation_units'];
 const EXPORTS = [
-  ['roles.json', 'Role and permission profiles for a reviewed --roles snapshot', () => JSON.stringify({version:1, roles:(D.auth || {}).roles || []}, null, 2), 'application/json'],
   ['nodes.csv', 'Functions, methods and file top-level code (one row each)', () => csv([NODE_COLS, ...F.map((_, i) => nodeRow(i))]), 'text/csv'],
   ['edges.csv', 'Every edge: call, probable, override, callback, include, dispatch, hook', () => csv([['source', 'target', 'kind', 'line'], ...graphEdges()]), 'text/csv'],
   ['flows.csv', 'Source → sink data flows', () => csv([['source', 'read_in', 'sink_category', 'sink_call', 'sink_function', 'sink_file', 'sink_line', 'sanitisers', 'hops', 'override_guess', 'via_hook'],
@@ -691,8 +697,8 @@ const EXPORTS = [
       + graphEdges().map(([s, t, k, l]) => '<edge source="n' + s + '" target="n' + t + '"><data key="kind_e">' + esc(k) + '</data><data key="line_e">' + l + '</data></edge>').join('') + '</graph></graphml>'; }, 'application/xml'],
 ];
 
-const TABS = [['flows', 'Flowcharts'], ['entry', 'Entry points'], ['conn', 'Connections'], ['roles', 'Roles & paths'], ['inputs', 'Inputs, checks & sinks'], ['dflow', 'Data flows'], ['bugs', 'Bug classes'], ['hooks', D.hooksLabel || 'Hooks'], ['subs', 'Subsystems'], ['js', 'JavaScript'], ['search', 'Search'], ['acc', 'Accuracy & limits']]
-  .filter(([k]) => (k !== 'roles' || D.auth) && (k !== 'flows' || D.lanes.length) && (k !== 'hooks' || HK.length) && (k !== 'js' || D.jsk.length || D.jsr.length || D.jsm.length));
+const TABS = [['flows', 'Flowcharts'], ['entry', 'Entry points'], ['conn', 'Connections'], ['inputs', 'Inputs, checks & sinks'], ['dflow', 'Data flows'], ['bugs', 'Bug classes'], ['hooks', D.hooksLabel || 'Hooks'], ['subs', 'Subsystems'], ['js', 'JavaScript'], ['search', 'Search'], ['acc', 'Accuracy & limits']]
+  .filter(([k]) => (k !== 'flows' || D.lanes.length) && (k !== 'hooks' || HK.length) && (k !== 'js' || D.jsk.length || D.jsr.length || D.jsm.length));
 const nav = document.getElementById('tabs');
 TABS.forEach(([k, label]) => nav.append(h('button', {id:'t-' + k, onclick: () => go(k)}, label)));
 function go(k){ TAB = k; TABS.forEach(([x]) => document.getElementById('t-' + x).classList.toggle('on', x === k)); main.replaceChildren(); R[k](); setLink(k); }
@@ -782,129 +788,6 @@ R.conn = () => {
           h('div', {class:'meta'}, par.size + ' functions reachable; ' + rows.length + ' of them make security-relevant calls.'),
           filterTable(['Weight', 'Function', 'Calls', 'Checks inside'], rows, ([n, d]) => h('tr', null, h('td', null, d), h('td', null, fnLink(n)), h('td', null, [...new Set(D.K[n].map(k => k[0]))].map(c => h('span', {class:'cat', style:'margin:1px;display:inline-block'}, c))), h('td', null, D.G[n].length ? h('span', {class:'pill p-ok'}, D.G[n].length) : '')), 'Filter…', 500)); }}, 'Security-relevant calls reachable from start')),
     res);
-};
-
-/* ---------------- authorization-aware paths ---------------- */
-const AUTHQ = {scope:null, roles:new Set(), context:{}, target:null, line:null, allRoles:true, denied:false, depth:24};
-const AUTH_STATUS = {allowed:['p-ok', 'Supported under supplied facts'], denied:['p-bad', 'Denied on this path'], conditional:['p-warn', 'Conditional'], unknown:['p-warn', 'Unknown']};
-function authStatus(status){ const label = AUTH_STATUS[status] || AUTH_STATUS.unknown; return h('span', {class:'pill ' + label[0], style:'margin-left:0'}, label[1]); }
-function authEvidence(rows){
-  const seen = new Set();
-  return (rows || []).filter(r => { const key = JSON.stringify(r); if (seen.has(key)) return false; seen.add(key); return true; }).map(r =>
-    h('div', {class:'row'}, FIDX.has(r.path) ? fileLink(FIDX.get(r.path), r.line || null) : h('code', null, (r.path || 'configuration') + (r.line ? ':' + r.line : '')), h('span', {class:'meta'}, r.detail || '')));
-}
-function openAuthPath(row){
-  const render = () => {
-    const roles = (D.auth.roles || []).filter(r => row.profileIds.includes(r.id));
-    const steps = h('div', {class:'path'});
-    row.nodes.forEach((fid, i) => { if (i){ const edge = row.edges[i - 1]; steps.append(h('span', {class:'via'}, '→ ' + edge.kind + (edge.line ? ' at line ' + edge.line : '') + ' →')); } steps.append(fnLink(fid)); });
-    const flows = row.target && row.target.sink !== undefined ? D.flows.map((r, i) => [r, i]).filter(([r]) => r[2] === row.target.sink) : [];
-    show('Role path: ' + row.entryLabel, [
-      h('div', {class:'toolbar'}, authStatus(row.status)),
-      h('div', {class:'meta'}, row.profileLabels.join(' + ') + ' · ' + row.scope),
-      h('div', {class:'meta'}, roles.map(r => (r.label || r.id) + ': ' + r.source).join(' · ')),
-      Object.keys(row.contextFacts || {}).length ? H5('Supplied resource and request facts') : null,
-      ...Object.entries(row.contextFacts || {}).map(([name, value]) => h('div', {class:'row'}, h('code', null, name + ' = ' + JSON.stringify(value)))),
-      h('p', {class:'hint'}, 'This is a static path under the selected role and context facts. Default role definitions may differ from a deployed application.'),
-      H5('Entry registration'), h('div', {class:'row'}, h('code', null, row.entryLabel), h('span', {class:'meta'}, 'registration ' + row.entryIndex)),
-      H5('Path'), steps,
-      row.line ? h('div', {class:'row'}, 'Target operation: ', locOf(row.fid, row.line), row.target.category ? h('span', {class:'cat'}, row.target.category) : null) : null,
-      H5('Requirements'), list(row.requirements.filter(r => r.condition.op !== 'true'), r => h('div', {class:'row'}, h('code', null, CodeMapperAuth.describe(r.condition)))),
-      H5('Source evidence'), ...authEvidence([...roles.flatMap(r => r.evidence || []), ...row.evidence]),
-      H5('Input control is a separate question'),
-      h('p', {class:'hint'}, 'Reaching an operation does not establish control of its arguments. The data-flow witnesses below are separate analysis and are not automatically the same execution path.'),
-      flows.length ? list(flows, ([r, i]) => h('div', {class:'row'}, h('code', null, srcLabel(r[0])), h('button', {class:'lk', onclick: () => openFlow(i)}, 'Inspect input-flow witness'))) : h('div', {class:'meta'}, 'No linked input-flow witness for this selected operation.'),
-    ], render);
-  };
-  render();
-}
-function authResults(result){
-  const rank = {allowed:0, conditional:1, unknown:2, denied:3};
-  const rows = result.paths.slice().sort((a, b) => rank[a.status] - rank[b.status] || a.cost - b.cost);
-  return h('div', null,
-    h('p', {class:'hint'}, rows.length + ' candidate paths · ' + result.explored + ' states examined. ' + (result.truncated ? 'Search incomplete: ' + result.reasons.join('; ') + '.' : 'Within the selected search bounds.') + (result.cycles ? ' Recursive revisits were omitted on ' + result.cycles + ' connections.' : '')),
-    !rows.length ? h('div', {class:'empty'}, 'No matching candidate path found in the scanned graph. Missing routes, dynamic code, unresolved policies and search limits can hide paths.') :
-      filterTable(['Status', 'Role / profile', 'Entry', 'Destination', ''], rows, row => h('tr', null,
-        h('td', null, authStatus(row.status)), h('td', null, row.profileLabels.join(' + ')),
-        h('td', null, h('code', null, row.entryLabel)), h('td', null, fnLink(row.fid), row.line ? h('span', {class:'meta'}, ':' + row.line) : null, row.target && row.target.category ? h('div', {class:'meta'}, row.target.category) : null),
-        h('td', null, h('button', {class:'btn', onclick: () => openAuthPath(row)}, 'Path & evidence'))), 'Filter role paths…', 300));
-}
-function authTargetPicker(){
-  const picked = h('div'), suggestions = h('div');
-  const draw = () => picked.replaceChildren(AUTHQ.target === null ? h('span', {class:'empty'}, 'No destination selected') : h('span', null, fnLink(AUTHQ.target), AUTHQ.line ? ' · operation at line ' + AUTHQ.line : ' · function entry'));
-  const input = h('input', {type:'search', placeholder:'Find a function, file, operation or sink…', oninput:e => {
-    const q = e.target.value.trim().toLowerCase(); if (q.length < 2){ suggestions.replaceChildren(); return; }
-    const choices = [...F.map((_, fid) => ({fid, line:null})), ...(D.auth.targets || [])]
-      .filter(t => (fnName(t.fid) + ' ' + fnLoc(t.fid) + ' ' + (t.category || '') + ' ' + (t.name || '')).toLowerCase().includes(q)).slice(0, 25);
-    suggestions.replaceChildren(h('div', {class:'sugg'}, choices.map(t => h('button', {onclick:() => {
-      AUTHQ.target = t.fid; AUTHQ.line = t.line || null; suggestions.replaceChildren(); input.value = ''; draw();
-    }}, fnName(t.fid) + (t.line ? ':' + t.line + ' · ' + (t.category || t.name || 'operation') : ' · function entry')))));
-  }});
-  draw(); return h('div', {class:'box'}, h('b', null, 'Destination'), picked, input, suggestions);
-}
-R.roles = () => {
-  const auth = D.auth, scopes = [...new Set((auth.roles || []).map(r => r.scope))];
-  if (!scopes.includes(AUTHQ.scope)){ AUTHQ.scope = scopes[0] || ''; AUTHQ.roles.clear(); AUTHQ.context = {}; }
-  const roleBox = h('div'), contextBox = h('div'), output = h('div');
-  const drawRoles = () => {
-    const rows = (auth.roles || []).filter(r => r.scope === AUTHQ.scope);
-    AUTHQ.roles = new Set([...AUTHQ.roles].filter(id => rows.some(r => r.id === id)));
-    if (!AUTHQ.roles.size && rows.length) AUTHQ.roles.add(rows[0].id);
-    roleBox.replaceChildren(...rows.map(r => {
-      const cb = h('input', {type:'checkbox', onchange:e => {
-        if (e.target.checked){
-          for (const other of rows) if (typeof other.authenticated === 'boolean' && typeof r.authenticated === 'boolean' && other.authenticated !== r.authenticated) AUTHQ.roles.delete(other.id);
-          AUTHQ.roles.add(r.id);
-        } else AUTHQ.roles.delete(r.id);
-        drawRoles();
-      }}); cb.checked = AUTHQ.roles.has(r.id);
-      return h('div', {class:'row'}, h('label', null, cb, r.label || r.id), h('span', {class:'meta'}, r.source + (r.complete ? ' · listed permission set complete under this profile' : ' · unlisted permissions unknown')),
-        h('button', {class:'lk', onclick:() => { const open = () => show('Role: ' + (r.label || r.id), [h('p', {class:'hint'}, r.scope + ' · ' + r.source), H5('Role memberships'), h('code', null, (r.roles || []).join(', ') || 'none listed'), H5('Permissions'), h('code', null, (r.permissions || []).join(', ') || 'none listed'), H5('Explicit denials'), h('code', null, (r.denied || []).join(', ') || 'none listed'), H5('Evidence'), ...authEvidence(r.evidence)], open); open(); }}, 'Details'));
-    }));
-  };
-  const scope = h('select', {onchange:e => { AUTHQ.scope = e.target.value; AUTHQ.roles.clear(); AUTHQ.context = {}; AUTHQ.target = null; AUTHQ.line = null; go('roles'); }}, scopes.map(s => h('option', {value:s}, s))); scope.value = AUTHQ.scope;
-  const terms = new Map(), pending = [...(auth.entries || []).map(e => e.requirement), ...(auth.edges || []).map(e => e.requirement), ...Object.values(auth.regions || {}).flat().map(r => r.condition)];
-  let visits = 0;
-  while (pending.length && visits++ < 20000){ const e = pending.pop(); if (!e) continue; if (e.op === 'context') terms.set(e.value, e); if (e.args) pending.push(...e.args); if (e.arg) pending.push(e.arg); }
-  contextBox.replaceChildren(...[...terms].slice(0, 100).map(([name, expr]) => {
-    const label = CodeMapperAuth.describe(expr);
-    if ('equals' in expr){
-      const input = h('input', {type:'search', placeholder:'Actual value, or leave unknown', oninput:e => {
-        const value = e.target.value.trim(); if (!value) delete AUTHQ.context[name];
-        else { try { AUTHQ.context[name] = JSON.parse(value); } catch (_) { AUTHQ.context[name] = value; } }
-      }}); input.value = AUTHQ.context[name] === undefined ? '' : String(AUTHQ.context[name]);
-      return h('label', {class:'row'}, label, ' ', input);
-    }
-    const select = h('select', {onchange:e => { if (e.target.value === '') delete AUTHQ.context[name]; else AUTHQ.context[name] = e.target.value === 'true'; }},
-      [['', 'Unknown'], ['true', 'True'], ['false', 'False']].map(([value, title]) => h('option', {value}, title)));
-    select.value = typeof AUTHQ.context[name] === 'boolean' ? String(AUTHQ.context[name]) : '';
-    return h('label', {class:'row'}, label, ' ', select);
-  }));
-  const compare = h('input', {type:'checkbox', onchange:e => { AUTHQ.allRoles = e.target.checked; }}); compare.checked = AUTHQ.allRoles;
-  const denied = h('input', {type:'checkbox', onchange:e => { AUTHQ.denied = e.target.checked; }}); denied.checked = AUTHQ.denied;
-  const depth = h('input', {type:'number', value:String(AUTHQ.depth), min:'1', max:'100', style:'width:70px', onchange:e => { AUTHQ.depth = Math.max(1, Math.min(100, Number(e.target.value) || 24)); }});
-  const run = backwards => {
-    try {
-      if (backwards && AUTHQ.target === null) throw new Error('Choose a destination function or operation first.');
-      const opts = {context:AUTHQ.context, maxDepth:AUTHQ.depth, includeDenied:AUTHQ.denied, targetLine:AUTHQ.line};
-      const selected = [...AUTHQ.roles];
-      const result = backwards ? CodeMapperAuth.backward(Object.assign({}, auth, {roles:auth.roles.filter(r => r.scope === AUTHQ.scope)}), AUTHQ.target, AUTHQ.allRoles ? [] : selected, opts)
-        : CodeMapperAuth.forward(auth, selected, Object.assign(opts, AUTHQ.target === null ? {targetsOnly:true} : {target:AUTHQ.target}));
-      output.replaceChildren(authResults(result));
-    } catch (error){ output.replaceChildren(h('div', {class:'empty'}, error.message)); }
-  };
-  main.append(h('p', {class:'hint'}, 'Choose a role or combine roles from one application. Search forward to security-relevant operations, or choose a destination and search backward to entry points and roles. Results evaluate the extracted authorization requirements; they are static candidates, not verified execution or input-control claims.'),
-    h('div', {class:'toolbar'}, h('label', null, 'Application ', scope), h('button', {class:'btn', onclick:() => download('roles.json', JSON.stringify({version:1, roles:auth.roles}, null, 2), 'application/json')}, 'Export role profiles')),
-    h('div', {class:'cols'}, h('div', {class:'box'}, h('b', null, 'Role / access profile'), roleBox), authTargetPicker()),
-    terms.size ? h('details', null, h('summary', null, 'Resource and request facts (' + terms.size + ')'), h('p', {class:'hint'}, 'Leave facts unknown unless they are established for the scenario being reviewed. These selections are assumptions, not facts extracted from the project.'), contextBox) : null,
-    h('div', {class:'toolbar'}, h('label', null, compare, 'Backward: compare each profile in this application'), h('label', null, denied, 'Include denied paths'), h('label', null, 'Maximum calls ', depth)),
-    h('div', {class:'toolbar'}, h('button', {class:'btn', onclick:() => run(false)}, 'Find paths from selected roles'), h('button', {class:'btn', onclick:() => run(true)}, 'Find roles and entries reaching destination'),
-      h('button', {class:'btn', onclick:() => { AUTHQ.target = null; AUTHQ.line = null; go('roles'); }}, 'Clear destination')),
-    output,
-    h('details', null, h('summary', null, 'Framework coverage and limitations'),
-      ...(auth.coverage || []).map(c => h('div', {class:'row'}, h('code', null, c.framework || c.scope || ''), h('span', {class:'meta'}, [c.status, c.roles === undefined ? '' : c.roles + ' role profiles', c.detail].filter(Boolean).join(' · ')))),
-      ...(auth.limitations || []).map(message => h('p', {class:'hint'}, message))));
-  drawRoles();
 };
 
 R.inputs = () => {
