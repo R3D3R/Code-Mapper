@@ -252,6 +252,7 @@ node tests/viewer_smoke.cjs map.html   # load any generated map headlessly and e
 python3 tests/large_project_check.py path/to/source -p framework --output-dir out/large-check --timeout 300
 python3 tests/browser_map_check.py out/large-check/map.html  # optional installed Chromium check
 python3 tests/browser_export_check.py out/large-check/map.html --output-dir out/export-check  # optional Chromium + Python websockets
+python3 tests/browser_table_layout_check.py out/large-check/map.html --report out/table-layout.json  # optional Chromium table geometry check
 ```
 
 The fixtures are small synthetic applications that contain deliberately unsafe code. They are never run.

@@ -39,9 +39,11 @@ main{padding:18px 22px 60px;max-width:1500px}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:14px}
 .bar{height:6px;background:var(--accent-soft);border-radius:3px;margin:8px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent)}
 .meta{color:var(--muted);font-size:12px}
-table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:13px}
+/* clip keeps sticky headings tied to the page or drawer scroll area. */
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:clip;font-size:13px}
 th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
 th{background:var(--bg);font-weight:600;font-size:12px;color:var(--muted);position:sticky;top:var(--header-height,80px);z-index:2}
+#dbody th{top:0}
 tr:last-child td{border-bottom:0}
 .lk{border:0;background:none;padding:0;color:var(--accent);cursor:pointer;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:left;word-break:break-all}
 .lk:hover{text-decoration:underline}

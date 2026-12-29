@@ -37,3 +37,11 @@ Moodle v5.2.3 was scanned at pinned commit `344232c15336c71b80f9aca8359ce0e0a9f3
 ## Interpretation limits
 
 The map is a static index and path-search aid. Unknown guard placement or role access stays unknown. Same-name source candidates are search hints, and a filter shown on a flow may not suit its sink. Browser checks cover the listed maps and interactions, not every possible query or deployment configuration.
+
+## Table-header follow-up
+
+A later WordPress screenshot showed table headings displaced into the first rows. Chromium geometry reproduced the issue across Entry points, Inputs, Data flows, Bug classes, Hooks, JavaScript, Accuracy, and a detail-drawer Arguments table. The shared `table` rule used `overflow:hidden`, which made each table a sticky containing block and shifted its headings by about 194 pixels at page scroll position zero.
+
+The shared rule now uses `overflow:clip`, and drawer headings use the drawer's own scroll offset. The reusable browser checker rejected the original WordPress map with **38/42 displaced headings per viewport**. A newly generated WordPress map (SHA-256 `257f7f44fdfc51eb6a75289aea48dd55f565ca120bfa60305875f4885c254be2`) passed at **1900x900** and **900x900**: **42 rendered table instances per viewport**, including dynamic unauthenticated-surface, role-path, and reachable-call results, with **zero displaced headings**. Page headings stayed beneath the sticky menu while scrolling. Drawer headings stayed aligned while their table was in view and left when that table ended. The visual receipts are `sticky-final/screenshots/entry-points.png` and `sticky-final/screenshots/route-arguments.png`; machine-readable before/after results are `sticky-final/table-layout-baseline.json` and `sticky-final/table-layout-report.json`. A Firefox screenshot of the fixed Entry points view was also inspected. The full regression suite passed again with **407 tests and 10 fixture maps**; the standard-library run passed with its expected optional C skips.
+
+This follow-up is on `dev` for owner testing. `main` was restored to its prior commit `f87cf58345e6536994ec453305fa0e287a137d71` and is not promoted by this check.
