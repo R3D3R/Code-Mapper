@@ -268,9 +268,26 @@ def build(B, guessed_includes):
             targets.append({'fid': fid, 'line': line, 'category': category, 'name': name})
     for sid, (fid, line, category, name, _extra) in enumerate(B.fl.SINKS):
         targets.append({'fid': fid, 'line': line, 'category': category, 'name': name, 'sink': sid})
+    guard_sites = {}
+    for fid, sites in enumerate(getattr(B.m, 'G', [])):
+        if not sites or fid >= len(B.m.F):
+            continue
+        path = B.files[B.m.F[fid][1]][0]
+        rows, seen_sites = [], set()
+        for name, argument, line in sites:
+            key = (name, argument, line)
+            if key in seen_sites or not isinstance(line, int) or line < 1:
+                continue
+            seen_sites.add(key)
+            rows.append({'name': name, 'argument': argument, 'path': path, 'line': line})
+        if rows:
+            guard_sites[str(fid)] = rows
     limits.append('Role paths are static candidates under the selected role facts. Missing paths do not prove inaccessibility; call reachability does not prove control of sink arguments.')
     result = {'version': 1, 'roles': list(roles.values()), 'entries': entries, 'edges': edges,
-              'regions': regions, 'targets': targets, 'coverage': extracted.get('coverage', []),
+              'regions': regions, 'guardSites': guard_sites,
+              'branches': {fid: rows for fid, rows in guards.get('branches', {}).items() if fid in guard_sites},
+              'guardProofs': {fid: rows for fid, rows in guards.get('guard_proofs', {}).items() if fid in guard_sites},
+              'targets': targets, 'coverage': extracted.get('coverage', []),
               'limitations': list(dict.fromkeys(limits))}
     if guard_coverage:
         result['guardCoverage'] = guard_coverage

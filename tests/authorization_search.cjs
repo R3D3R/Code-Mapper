@@ -118,6 +118,17 @@ test('branch regions apply to call sites and an exact sink location', () => {
   assert.equal(A.backward(data,1,['editor'],{targetLine:25}).paths[0].status,'allowed');
   assert.equal(A.backward(data,1,['editor'],{targetLine:35,context:{owns_item:false}}).paths[0].status,'denied');
 });
+test('guard presence without path proof and skipped analysis remain unknown', () => {
+  const site = {name:'has_perm',argument:'"edit"',path:'app.py',line:5};
+  const evidence = [{path:'app.py',line:5,detail:'Branch: has_perm("edit")'}];
+  const data = graph({guardSites:{0:[site]},edges:[edge(0,1,yes,{line:10})],
+    regions:{0:[{start:10,end:10,condition:perm('edit'),evidence}]}});
+  assert.equal(A.forward(data,['editor'],{target:1}).paths[0].guardPlacements[0].placement,'unknown');
+  data.guardProofs = {0:[{start:5,end:5,kind:'branch'}]};
+  assert.equal(A.forward(data,['editor'],{target:1}).paths[0].guardPlacements[0].placement,'on_path');
+  data.guardCoverage = {status:'skipped',reason:'Guard analysis skipped at budget'};
+  assert.equal(A.backward(data,1,['editor']).paths[0].guardPlacements[0].placement,'unknown');
+});
 test('forward operation search evaluates each operation inside a function', () => {
   const data = graph({edges:[edge(0,1)],targets:[{fid:1,line:5,category:'File write',sink:0},{fid:1,line:15,category:'File write'}],
     regions:{1:[{start:10,end:20,condition:perm('admin')}]}});

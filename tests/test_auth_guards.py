@@ -51,6 +51,35 @@ outside();
         self.assertEqual(at(result, 3), {'op': 'permission', 'value': 'edit_posts'})
         self.assertEqual(at(result, 5), TRUE)
 
+    def test_explicit_sibling_spans_and_single_guard_proofs(self):
+        result = self.scan('''<?php function run() {
+if (current_user_can('branch')) {
+    if (current_user_can('edit')) { inside(); }
+} else {
+    if (current_user_can('delete')) { alternate(); }
+}
+outside();
+}''')
+        sibling = result['branches']['0'][0]
+        self.assertEqual(sibling['line'], 2)
+        self.assertLess(sibling['yes'][1], sibling['no'][0])
+        self.assertTrue(sibling['yes'][0] <= 3 <= sibling['yes'][1])
+        self.assertTrue(sibling['no'][0] <= 5 <= sibling['no'][1])
+        self.assertEqual([row['start'] for row in result['guard_proofs']['0']], [2, 3, 5])
+        no_else = self.scan('''<?php function run() {
+if (current_user_can('edit')) { inside(); }
+outside();
+}''')
+        self.assertFalse(no_else['branches'].get('0'))
+        jumped = self.scan('''<?php function run() {
+if (current_user_can('edit')) { inside(); }
+else { alternate(); }
+goto finish;
+finish: outside();
+}''')
+        self.assertFalse(jumped['branches'].get('0'))
+        self.assertFalse(jumped['guard_proofs'].get('0'))
+
     def test_ignored_and_late_checks_do_not_protect_target(self):
         result = self.scan('''<?php function run() {
 current_user_can('edit_posts');

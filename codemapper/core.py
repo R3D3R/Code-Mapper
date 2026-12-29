@@ -4,6 +4,7 @@ compute data flows and checks, and write one self-contained HTML file.
 import collections
 import datetime
 import fnmatch
+import hashlib
 import importlib
 import json
 import os
@@ -247,6 +248,56 @@ def source_files(root, opts):
                 continue
             all_files.append(rel)
     return all_files
+
+
+def _file_fingerprint(root, paths):
+    """Hash selected regular files by relative name and raw bytes without retaining them."""
+    digest = hashlib.sha256(b'codemap-files-v1\0')
+    for rel in sorted(paths):
+        path = os.path.join(root, rel)
+        if os.path.islink(path):
+            raise OSError('selected file became a symlink: ' + rel)
+        fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+        with os.fdopen(fd, 'rb') as source:
+            before = os.fstat(source.fileno())
+            if not stat.S_ISREG(before.st_mode):
+                raise OSError('selected file is no longer regular: ' + rel)
+            name = rel.encode('utf-8', 'surrogateescape')
+            digest.update(len(name).to_bytes(8, 'big'))
+            digest.update(name)
+            digest.update(str(before.st_size).encode('ascii') + b'\0')
+            size = 0
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size += len(chunk)
+            after = os.fstat(source.fileno())
+            if size != before.st_size or after.st_size != before.st_size or after.st_mtime_ns != before.st_mtime_ns:
+                raise OSError('selected file changed during fingerprinting: ' + rel)
+    return digest.hexdigest()
+
+
+def _analysis_fingerprint():
+    """Identify the analyzer semantics separately from viewer copy and styling."""
+    paths = []
+    for directory, suffix in (('codemapper', '.py'), ('profiles', '.json')):
+        for parent, _dirs, names in os.walk(os.path.join(BASE, directory)):
+            paths.extend(os.path.relpath(os.path.join(parent, name), BASE).replace(os.sep, '/')
+                         for name in names if name.endswith(suffix))
+    paths += ['engine/php/extract.php', 'viewer/authorization.js']
+    return _file_fingerprint(BASE, paths)
+
+
+def _map_fingerprint(payload):
+    """Hash stable report evidence, including external roles and profile effects."""
+    digest = hashlib.sha256(b'codemap-map-v1\0')
+    stable = {key: value for key, value in payload.items() if key not in ('generated', 'mapFingerprint')}
+    encoder = json.JSONEncoder(separators=(',', ':'), ensure_ascii=False, allow_nan=False)
+    for piece in encoder.iterencode(stable):
+        digest.update(piece.encode('utf-8'))
+    return digest.hexdigest()
 
 
 def rebase_include_values(profile, prefix):
@@ -694,13 +745,33 @@ def run(root, opts):
         auth = authorization.build(B, IG)
     except (ValueError, OSError) as exc:
         raise SystemExit('Authorization analysis could not start: ' + str(exc)) from exc
+    from . import source_context
+    SOURCE_SNIPS, SOURCE_REFS, SNIPS_OMITTED, REFS_OMITTED = source_context.collect(
+        B.root, files, m.F, m.classes, m.PARENT, SQLX, OUTX, B.source_paths, SINKS)
+    # Form/config references outside indexed code are also review evidence.
+    context_paths = {ref[0] for row in SOURCE_REFS for ref in row[2]}
+    try:
+        source_fingerprint = _file_fingerprint(B.root, {row[0] for row in files} | context_paths)
+    except OSError as exc:
+        log('source fingerprint unavailable:', exc)
+        B.limits.append('Source fingerprint unavailable; saved path reviews cannot be reused across maps.')
+        source_fingerprint = ''
+    try:
+        analysis_fingerprint = _analysis_fingerprint()
+    except OSError as exc:
+        log('analysis fingerprint unavailable:', exc)
+        B.limits.append('Analyzer fingerprint unavailable; saved path reviews cannot be reused across maps.')
+        analysis_fingerprint = ''
     DATA = {
         'name': name, 'version': B.version, 'generated': datetime.date.today().isoformat(),
+        'sourceFingerprint': source_fingerprint, 'analysisFingerprint': analysis_fingerprint,
         'frameworks': [PR.resolve(n, profiles_all).get('name', n) for n in frameworks], 'langs': [LANG_NAMES.get(l, l) for l in langs] + (['JavaScript / TypeScript'] if any(f[3] in ('js', 'minjs') for f in files) else []),
         'files': files, 'classes': m.classes, 'F': m.F, 'C': m.C, 'Q': m.Q, 'A': m.A, 'R': m.R, 'O': m.O, 'G': m.G, 'S': m.S, 'K': m.K,
         'I': I, 'IG': IG, 'X': B.X, 'xNote': B.X_NOTE, 'PN': m.PN, 'vis': m.VIS, 'attrs': m.ATTRS,
         'cTu': {str(i): sorted(m.C_TUS[i]) for i in range(len(m.F)) if m.lang(i) == 'c'},
         'sinks': SINKS, 'sans': SANS, 'flows': fl.FLOW_OUT, 'ps': fl.PS, 'psum': fl.PSUM, 'sqlx': SQLX, 'outx': OUTX, 'store': STORE, 'loose': LOOSE,
+        'sourceSnips': SOURCE_SNIPS, 'sourceRefs': SOURCE_REFS,
+        'sourceSnipsOmitted': SNIPS_OMITTED, 'sourceRefsOmitted': REFS_OMITTED,
         'roles': B.roles, 'metacaps': B.metacaps, 'capcfg': capcfg, 'schema': B.schema, 'changed': CHANGED, 'magic': MAGIC_OUT,
         'auth': auth,
         'jsm': JSM, 'jsk': JSK, 'jsr': JSR, 'client': B.client,
@@ -720,6 +791,7 @@ def run(root, opts):
     DATA['totals'] = {k: v for k, v in DATA['totals'].items() if v or k in ('Files', 'Functions & methods', 'Entry points')}
     from .authorization_wire import pack as pack_authorization
     payload = dict(DATA, auth=pack_authorization(auth))
+    DATA['mapFingerprint'] = payload['mapFingerprint'] = _map_fingerprint(payload)
     with open(TEMPLATE, encoding='utf-8') as h:
         html = h.read()
     engine_path = os.path.join(BASE, 'viewer', 'authorization.js')
@@ -759,6 +831,7 @@ def _write_report(path, template, data, secrets=(), source_root=None, files=()):
     overlap = max((len(secret) for secret in forbidden), default=1) - 1
     temp_path = None
     size, byte_size, carry = 0, 0, ''
+    json_line_size = 0
     direct = False
     try:
         try:
@@ -783,6 +856,10 @@ def _write_report(path, template, data, secrets=(), source_root=None, files=()):
             for start in range(0, len(prefix), 64 * 1024):
                 emit(prefix[start:start + 64 * 1024])
             for part in encoder:
+                # Encoder comma tokens are safe JSON whitespace boundaries.
+                if not isinstance(data, str) and part.startswith(',') and json_line_size >= 8 * 1024:
+                    emit('\n')
+                    json_line_size = 0
                 for start in range(0, len(part), 64 * 1024):
                     chunk = part[start:start + 64 * 1024]
                     if not isinstance(data, str):
@@ -802,6 +879,8 @@ def _write_report(path, template, data, secrets=(), source_root=None, files=()):
                                              + (', '.join(where) or 'unknown') + '. Remove it or leave those paths out with --exclude.')
                     carry = probe[-overlap:] if overlap else ''
                     emit(chunk)
+                    if not isinstance(data, str):
+                        json_line_size += len(chunk)
             for start in range(0, len(suffix), 64 * 1024):
                 emit(suffix[start:start + 64 * 1024])
         if direct:

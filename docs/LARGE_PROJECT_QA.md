@@ -1,4 +1,4 @@
-# Pinned framework QA — 2026-12-28
+# Pinned framework QA - 2026-12-28
 
 This record covers 17 supported frameworks outside WordPress, plus a supplemental Symfony sample. It records bounded source analysis, generated-map checks and selected source controls. It does **not** establish deployed authorization, complete path coverage or readiness to promote `dev` to `main`.
 
@@ -22,24 +22,24 @@ Full commits, archive SHA-256 values, source subdirectories, requested exclusion
 
 | Framework / pinned project | Selected source inputs | Map MiB | Scan seconds | Harness | Chromium |
 | --- | ---: | ---: | ---: | --- | --- |
-| [joomla — Joomla 6.2.2](https://github.com/joomla/joomla-cms/tree/c4e28fad1c78313343759b8af2d656706f8ed026) | 3,205 PHP | 22.105 | 39.898 | checked | hash-bound pass |
-| [drupal — Drupal 11.4.4](https://github.com/drupal/drupal/tree/1eabaf9ecfc3d2308a12e9146d84bb51bcf0d48b) | 5,347 PHP | 27.049 | 54.822 | partial | hash-bound pass |
-| [phpbb — phpBB release-3.3.17](https://github.com/phpbb/phpbb/tree/3508484fdc18cd97eeab229da830055c79fcc59e) | 1,128 PHP, 1 Python | 7.645 | 18.953 | checked | hash-bound pass |
-| [moodle — Moodle v5.2.3](https://github.com/moodle/moodle/tree/344232c15336c71b80f9aca8359ce0e0a9f3d116) | 47,283 PHP | — | 300.192 | failed | not verified |
-| [mediawiki — MediaWiki 1.45.0](https://github.com/wikimedia/mediawiki/tree/99b4a221a98c0ac1531c3f4e31248562833dbc82) | 3,769 PHP, 1 Python | 35.674 | 86.286 | partial | hash-bound pass |
-| [magento — Magento Open Source 2.4.8](https://github.com/magento/magento2/tree/94b8544e82fd84d1443060cddb5481b7fd462de2) | 20,045 PHP | 79.724 | 164.154 | partial | hash-bound pass |
-| [prestashop — PrestaShop 9.0.0](https://github.com/PrestaShop/PrestaShop/tree/f9a73d1b8567ba5b921a095b1be62c9a6b872ea8) | 5,929 PHP | 22.397 | 39.998 | partial | hash-bound pass |
-| [opencart — OpenCart 4.1.0.3](https://github.com/opencart/opencart/tree/2c4efa4d95d29a510f59037b2a302f8e2a229e4a) | 4,328 PHP, 1 Python | 11.843 | 68.205 | partial | hash-bound pass |
-| [laravel — Bagisto v2.5.3](https://github.com/bagisto/bagisto/tree/6e21ae466be86e2517c55890804c9f1608e5a8a2) | 3,227 PHP | 7.067 | 23.464 | partial | hash-bound pass |
-| [symfony — wallabag 2.6.17](https://github.com/wallabag/wallabag/tree/c6f3d81c1641331f9c580ffa55edfc6224e521e3) | 249 PHP | 0.975 | 1.719 | checked | hash-bound pass |
-| [yii — HumHub v1.19.6](https://github.com/humhub/humhub/tree/52e49dbab8b0bffd2c32f33b68967f446381e1ee) | 6,273 PHP | 9.627 | 22.661 | partial | hash-bound pass |
-| [cakephp — MISP v3.0.2](https://github.com/MISP/MISP/tree/316ebb14cc6af5c1dff134f94196f765f4d83c21) | 2,875 PHP, 19 Python | 40.156 | 118.517 | partial | hash-bound pass |
-| [codeigniter — Open Source Point of Sale 3.4.1](https://github.com/opensourcepos/opensourcepos/tree/5f395d987b02562092b838073cb2e23a22d2bca4) | 1,339 PHP | 2.307 | 6.780 | partial | hash-bound pass |
-| [django — Saleor 3.23.56](https://github.com/saleor/saleor/tree/db84d73a152c7e6f6a38af9ca80217ed0d3b63a4) | 4,432 Python | 32.744 | 165.642 | partial | hash-bound pass |
-| [flask — pgAdmin 4 REL-9_11](https://github.com/pgadmin-org/pgadmin4/tree/dc801e362ebde7fe59ecf77eaaab740fe7452cc5) | 1,012 Python | 9.083 | 37.043 | partial | hash-bound pass |
-| [aspnet — nopCommerce release-5.00.2](https://github.com/nopSolutions/nopCommerce/tree/733689f62f43d743f73774bcc804962c2535d835) | 4,491 C#/.NET | 18.421 | 39.147 | partial | hash-bound pass |
-| [fastapi — Prefect server 3.4.0](https://github.com/PrefectHQ/prefect/tree/c80e444246c8805f1dfb684267e0d88dbfcc8d38) | 347 Python | 1.849 | 8.132 | partial | hash-bound pass |
-| [symfony — Sylius v2.1.0](https://github.com/Sylius/Sylius/tree/a5a816f9f1fcb5abd2d42b27801656aa2ae9bf0d) | 2,360 PHP | 3.385 | 6.479 | partial | hash-bound pass |
+| [joomla - Joomla 6.2.2](https://github.com/joomla/joomla-cms/tree/c4e28fad1c78313343759b8af2d656706f8ed026) | 3,205 PHP | 22.105 | 39.898 | checked | hash-bound pass |
+| [drupal - Drupal 11.4.4](https://github.com/drupal/drupal/tree/1eabaf9ecfc3d2308a12e9146d84bb51bcf0d48b) | 5,347 PHP | 27.049 | 54.822 | partial | hash-bound pass |
+| [phpbb - phpBB release-3.3.17](https://github.com/phpbb/phpbb/tree/3508484fdc18cd97eeab229da830055c79fcc59e) | 1,128 PHP, 1 Python | 7.645 | 18.953 | checked | hash-bound pass |
+| [moodle - Moodle v5.2.3](https://github.com/moodle/moodle/tree/344232c15336c71b80f9aca8359ce0e0a9f3d116) | 47,283 PHP | - | 300.192 | failed | not verified |
+| [mediawiki - MediaWiki 1.45.0](https://github.com/wikimedia/mediawiki/tree/99b4a221a98c0ac1531c3f4e31248562833dbc82) | 3,769 PHP, 1 Python | 35.674 | 86.286 | partial | hash-bound pass |
+| [magento - Magento Open Source 2.4.8](https://github.com/magento/magento2/tree/94b8544e82fd84d1443060cddb5481b7fd462de2) | 20,045 PHP | 79.724 | 164.154 | partial | hash-bound pass |
+| [prestashop - PrestaShop 9.0.0](https://github.com/PrestaShop/PrestaShop/tree/f9a73d1b8567ba5b921a095b1be62c9a6b872ea8) | 5,929 PHP | 22.397 | 39.998 | partial | hash-bound pass |
+| [opencart - OpenCart 4.1.0.3](https://github.com/opencart/opencart/tree/2c4efa4d95d29a510f59037b2a302f8e2a229e4a) | 4,328 PHP, 1 Python | 11.843 | 68.205 | partial | hash-bound pass |
+| [laravel - Bagisto v2.5.3](https://github.com/bagisto/bagisto/tree/6e21ae466be86e2517c55890804c9f1608e5a8a2) | 3,227 PHP | 7.067 | 23.464 | partial | hash-bound pass |
+| [symfony - wallabag 2.6.17](https://github.com/wallabag/wallabag/tree/c6f3d81c1641331f9c580ffa55edfc6224e521e3) | 249 PHP | 0.975 | 1.719 | checked | hash-bound pass |
+| [yii - HumHub v1.19.6](https://github.com/humhub/humhub/tree/52e49dbab8b0bffd2c32f33b68967f446381e1ee) | 6,273 PHP | 9.627 | 22.661 | partial | hash-bound pass |
+| [cakephp - MISP v3.0.2](https://github.com/MISP/MISP/tree/316ebb14cc6af5c1dff134f94196f765f4d83c21) | 2,875 PHP, 19 Python | 40.156 | 118.517 | partial | hash-bound pass |
+| [codeigniter - Open Source Point of Sale 3.4.1](https://github.com/opensourcepos/opensourcepos/tree/5f395d987b02562092b838073cb2e23a22d2bca4) | 1,339 PHP | 2.307 | 6.780 | partial | hash-bound pass |
+| [django - Saleor 3.23.56](https://github.com/saleor/saleor/tree/db84d73a152c7e6f6a38af9ca80217ed0d3b63a4) | 4,432 Python | 32.744 | 165.642 | partial | hash-bound pass |
+| [flask - pgAdmin 4 REL-9_11](https://github.com/pgadmin-org/pgadmin4/tree/dc801e362ebde7fe59ecf77eaaab740fe7452cc5) | 1,012 Python | 9.083 | 37.043 | partial | hash-bound pass |
+| [aspnet - nopCommerce release-5.00.2](https://github.com/nopSolutions/nopCommerce/tree/733689f62f43d743f73774bcc804962c2535d835) | 4,491 C#/.NET | 18.421 | 39.147 | partial | hash-bound pass |
+| [fastapi - Prefect server 3.4.0](https://github.com/PrefectHQ/prefect/tree/c80e444246c8805f1dfb684267e0d88dbfcc8d38) | 347 Python | 1.849 | 8.132 | partial | hash-bound pass |
+| [symfony - Sylius v2.1.0](https://github.com/Sylius/Sylius/tree/a5a816f9f1fcb5abd2d42b27801656aa2ae9bf0d) | 2,360 PHP | 3.385 | 6.479 | partial | hash-bound pass |
 
 ## Selected semantic checks and remaining gaps
 

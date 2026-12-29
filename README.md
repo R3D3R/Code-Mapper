@@ -149,19 +149,27 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
   box lists the permission, login and request-forgery checks before and after each call.
 * **Roles & paths** – select roles to search forward to functions or security-relevant calls, or select a
   destination and search backward to entry points and roles. Paths show enforced requirements, source
-  evidence, role provenance, and unresolved conditions. Multiple roles can be combined within one
-  application. See [role-aware analysis](docs/AUTHORIZATION.md) for framework coverage and snapshots.
+  evidence, role provenance, guard placement, and unresolved conditions. Multiple roles can be combined
+  within one application. Manual reviewed/blocked markers are separate from access results and can be
+  exported or imported. See [role-aware analysis](docs/AUTHORIZATION.md) for framework coverage and snapshots.
 * **Inputs, checks & sinks** – every request read, check and security-relevant call.
 * **Data flows** – inter-procedural flows from request data (and second-order stored data such as session,
   options, cache) to sinks: SQL, commands, code evaluation, deserialisation, files, outbound HTTP, redirects,
   templates, output, headers, LDAP/XPath and more, with the sanitisers seen on the way and the call chain.
 * **Bug classes** – object-injection candidates (deserialisation calls and magic methods), SQL built from
   values, output without escaping (with HTML context), loose token comparisons, weak randomness, redirects.
-* **Hooks & events**, **Subsystems**, **JavaScript**, **Search**, and **Accuracy & limits** – counts
-  cross-checked against an independent text search, known-answer checks for the framework, and exports
-  (CSV, JSON, GraphML for Gephi / yEd / Neo4j). The address bar holds a link to whatever panel is open.
-  Search includes full include/require expressions, their source locations and resolved targets;
+  Flagged SQL/output sites show linked flow witnesses when found, nearby numbered source lines, and
+  explicitly unlinked related source candidates to help inspect filters and allowlists.
+* **Hooks & events**, **Subsystems**, **JavaScript**, and **Search** – navigate and search the extracted
+  facts. Search includes full include/require expressions, their source locations and resolved targets;
   unresolved paths remain searchable too.
+* **Accuracy & limits** – counts cross-checked against an independent text search, known-answer checks,
+  and explicit coverage limits.
+* **Exports** – role profiles, nodes, edges, flows, JSON graph, GraphML, and manual path reviews. Export
+  files can be inspected with other tools; the HTML map remains self-contained.
+
+The menu stays visible while scrolling, and the bottom-right arrow returns to the top. The address bar
+holds a link to the open panel.
 
 ## How it works
 
@@ -177,7 +185,8 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
 4. **Flows** – parameter summaries are combined across calls and hooks to follow each source to its sinks.
 5. **Authorization** – framework adapters collect scoped roles and entry requirements; branch analysis
    attaches conditions to individual call sites. Bounded searches retain alternate paths and explicit unknowns.
-6. **View** – the data and search engine are embedded in one offline HTML file.
+6. **View** – the data and search engine are embedded in one offline HTML file. JSON records are split
+   across searchable lines while the report is written in bounded chunks.
 
 ### Profiles
 
@@ -242,9 +251,11 @@ python3 tests/run_tests.py          # known-answer tests on the fixtures in test
 node tests/viewer_smoke.cjs map.html   # load any generated map headlessly and exercise every tab and panel
 python3 tests/large_project_check.py path/to/source -p framework --output-dir out/large-check --timeout 300
 python3 tests/browser_map_check.py out/large-check/map.html  # optional installed Chromium check
+python3 tests/browser_export_check.py out/large-check/map.html --output-dir out/export-check  # optional Chromium + Python websockets
 ```
 
 The fixtures are small synthetic applications that contain deliberately unsafe code. They are never run.
+See [map evidence and viewer QA](docs/MAP_EVIDENCE_AND_VIEWER_QA_2026-12-29.md) for the bounded pinned-project checks and export receipts.
 The large-project harness limits scanner memory, elapsed time and map size; it exercises both role-search
 directions and saves separate scan, search and viewer reports. Its exit codes are `0` for completed
 checks, `2` for partial coverage, and `1` for failure. Passing smoke checks does not verify application

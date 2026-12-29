@@ -1,4 +1,4 @@
-"""Report output keeps byte parity without whole-document encoding allocations."""
+"""Report output preserves data while streaming searchable JSON lines."""
 import json
 import os
 from pathlib import Path
@@ -26,21 +26,62 @@ class ReportOutputTests(unittest.TestCase):
         (self.source / 'app.py').write_text('def example():\n    return 1\n')
         self.output = self.root / 'map.html'
 
-    def test_generated_report_matches_previous_bytes_and_character_size(self):
+    def test_generated_report_preserves_payload_and_character_size(self):
         name = 'Unicode Ελληνικά 🧭 __DATA__ /*__AUTH_ENGINE__*/ </script>'
         result = core.run(str(self.source), {'name': name, 'out': str(self.output), 'return_data': True})
         data = result['data']
         payload = json.dumps(dict(data, auth=pack(data['auth'])), separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
         template = Path(core.TEMPLATE).read_text(encoding='utf-8')
         template = template.replace('/*__AUTH_ENGINE__*/', (ROOT / 'viewer/authorization.js').read_text(encoding='utf-8'))
-        expected = template.replace('__DATA__', payload)
-        self.assertEqual(self.output.read_bytes(), expected.encode('utf-8'))
-        self.assertEqual(result['size'], len(expected))
+        prefix, suffix = template.split('__DATA__')
+        actual = self.output.read_text(encoding='utf-8')
+        self.assertTrue(actual.startswith(prefix))
+        self.assertTrue(actual.endswith(suffix))
+        embedded = actual[len(prefix):-len(suffix)]
+        self.assertEqual(embedded.replace('\n', ''), payload)
+        self.assertEqual(result['size'], len(actual))
         self.assertGreater(self.output.stat().st_size, result['size'])
-        marker = '<script type="application/json" id="data">'
-        embedded = expected.split(marker, 1)[1].split('</script>', 1)[0]
         self.assertEqual(json.loads(embedded)['name'], name)
         self.assertIn('\\u003c/script>', embedded)
+
+    def test_streamed_json_is_searchable_by_short_lines(self):
+        records = [{'label': 'find_record_' + str(index), 'value': 'x' * 40}
+                   for index in range(2000)]
+        payload = {'records': records, 'project_text': 'original \u2014 source bytes'}
+        core._write_report(self.output, '<script id="data">__DATA__</script>', payload)
+        embedded = self.output.read_text(encoding='utf-8').split('>', 1)[1].split('</script>', 1)[0]
+        lines = embedded.splitlines()
+        self.assertGreater(len(lines), 10)
+        self.assertLess(max(map(len, lines)), 9 * 1024)
+        matches = [line for line in lines if 'find_record_1234' in line]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(json.loads(embedded), payload)
+
+    def test_source_and_analyzer_fingerprints_are_stable_and_distinct(self):
+        first = core.run(str(self.source), {'out': str(self.output), 'return_data': True})['data']
+        second = core.run(str(self.source), {'out': str(self.output), 'return_data': True})['data']
+        self.assertEqual(first['sourceFingerprint'], second['sourceFingerprint'])
+        self.assertEqual(first['analysisFingerprint'], second['analysisFingerprint'])
+        (self.source / 'app.py').write_text('def example():\n    return 2\n')
+        changed = core.run(str(self.source), {'out': str(self.output), 'return_data': True})['data']
+        self.assertNotEqual(first['sourceFingerprint'], changed['sourceFingerprint'])
+        self.assertEqual(first['analysisFingerprint'], changed['analysisFingerprint'])
+
+    def test_source_fingerprint_rejects_symlink_substitution(self):
+        if not hasattr(os, 'symlink'):
+            self.skipTest('symlinks are unavailable')
+        link = self.source / 'link.py'
+        link.symlink_to(self.source / 'app.py')
+        with self.assertRaisesRegex(OSError, 'symlink'):
+            core._file_fingerprint(str(self.source), ['link.py'])
+
+    def test_unavailable_fingerprint_keeps_report_with_review_limit(self):
+        with mock.patch.object(core, '_file_fingerprint', side_effect=PermissionError('unreadable')):
+            data = core.run(str(self.source), {'out': str(self.output), 'return_data': True})['data']
+        self.assertEqual(data['sourceFingerprint'], '')
+        self.assertEqual(data['analysisFingerprint'], '')
+        self.assertTrue(any('saved path reviews cannot be reused' in note for note in data['limits']))
+        self.assertTrue(self.output.is_file())
 
     def test_local_path_leak_preserves_existing_output(self):
         self.output.write_bytes(b'preserve existing report')

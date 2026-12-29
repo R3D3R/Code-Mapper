@@ -107,6 +107,71 @@ class Worker:
             guarded = [e for e in edges if ('permission', 'docs.edit') in atoms(e['requirement'])]
             self.assertEqual(len(guarded), 1)
 
+    @unittest.skipUnless(shutil.which('node'), 'node not found')
+    def test_scanned_sibling_guard_placement_in_both_path_directions(self):
+        self.write('app.py', '''from flask import Flask
+app = Flask(__name__)
+@app.route("/x")
+def route(user):
+    if user.has_perm("branch"):
+        if user.has_perm("edit"):
+            yes_target()
+    else:
+        if user.has_perm("delete"):
+            no_target()
+    user.has_perm("ignored")
+    after_target()
+def yes_target(): pass
+def no_target(): pass
+def after_target(): pass
+''')
+        data = self.scan(profiles=['flask'])
+        target = next(i for i, fn in enumerate(data['F']) if fn[0] == 'no_target')
+        self.assertTrue(data['auth']['branches'])
+        self.assertTrue(data['auth']['guardProofs'])
+        script = '''const A=require('./viewer/authorization.js'), fs=require('fs');
+const q=JSON.parse(fs.readFileSync(0,'utf8'));
+const id=q.auth.roles.find(r=>r.id.endsWith('@authenticated')).id;
+const select=r=>Object.fromEntries(r.guardPlacements.map(g=>[g.argument,g.placement]));
+const forward=A.forward(q.auth,[id],{target:q.target}).paths[0];
+const backward=A.backward(q.auth,q.target,[id]).paths[0];
+console.log(JSON.stringify({forward:select(forward),backward:select(backward)}));'''
+        process = subprocess.run(['node', '-e', script], input=json.dumps({'auth': pack(data['auth']), 'target': target}),
+                                 text=True, capture_output=True, cwd=ROOT, check=True)
+        placements = json.loads(process.stdout)
+        expected = {'"branch"': 'on_path', '"edit"': 'another_branch',
+                    '"delete"': 'on_path', '"ignored"': 'unknown'}
+        self.assertEqual(placements, {'forward': expected, 'backward': expected})
+
+    @unittest.skipUnless(shutil.which('node'), 'node not found')
+    def test_scanned_opaque_control_flow_keeps_guard_placement_unknown(self):
+        self.write('app.py', '''from flask import Flask
+app = Flask(__name__)
+@app.route("/x")
+def route(user):
+    try:
+        if user.has_perm("edit"):
+            maybe()
+    except Exception:
+        pass
+    target()
+def maybe(): pass
+def target(): pass
+''')
+        data = self.scan(profiles=['flask'])
+        target = next(i for i, fn in enumerate(data['F']) if fn[0] == 'target')
+        self.assertFalse(data['auth']['guardProofs'])
+        self.assertFalse(data['auth']['branches'])
+        script = '''const A=require('./viewer/authorization.js'), fs=require('fs');
+const q=JSON.parse(fs.readFileSync(0,'utf8'));
+const id=q.auth.roles.find(r=>r.id.endsWith('@authenticated')).id;
+const placement=r=>r.guardPlacements.find(g=>g.argument==='"edit"').placement;
+console.log(JSON.stringify({forward:placement(A.forward(q.auth,[id],{target:q.target}).paths[0]),
+ backward:placement(A.backward(q.auth,q.target,[id]).paths[0])}));'''
+        process = subprocess.run(['node', '-e', script], input=json.dumps({'auth': pack(data['auth']), 'target': target}),
+                                 text=True, capture_output=True, cwd=ROOT, check=True)
+        self.assertEqual(json.loads(process.stdout), {'forward': 'unknown', 'backward': 'unknown'})
+
     def test_unknown_graph_edges_cannot_become_supported_paths(self):
         self.write('app.py', '''class Worker:
     def target(self):

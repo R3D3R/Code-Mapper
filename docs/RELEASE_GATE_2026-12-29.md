@@ -1,4 +1,4 @@
-# Main release gate — 2026-12-29
+# Main release gate - 2026-12-29
 
 This gate checks the role-path work on `dev` against pinned application sources and real offline browser exports. Generated maps, query receipts, and download hashes are retained locally under ignored `out/release-gate/2026-12-29/`; the earlier [regression QA](QA_REGRESSIONS_2026-12-29.md) remains the original baseline. Application code and dependencies were not executed. A static path result does not establish a deployed user's effective permissions.
 

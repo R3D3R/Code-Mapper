@@ -8,6 +8,7 @@
   const YES = 'allowed', NO = 'denied', MAYBE = 'conditional', UNKNOWN = 'unknown';
   const uncertain = new Set(['probable', 'ref', 'callback', 'override', 'hook', 'dispatch', 'incguess', 'ambiguous']);
   const weights = {call:1, include:1, probable:2, ref:2, callback:2, dispatch:2, incguess:2, override:4, hook:4, ambiguous:6};
+  const guardCaches = new WeakMap();
   const truth = {op:'true'};
   const all = args => ({op:'all', args:args.filter(Boolean)});
   const unique = values => [...new Set(values)];
@@ -236,6 +237,70 @@
     return ((auth.regions || {})[fid] || []).filter(r => line >= r.start && line <= r.end)
       .map(r => ({condition:r.condition || {op:'unknown'}, evidence:r.evidence || []}));
   }
+  function guardIndex(auth, fid){
+    const sites = (auth.guardSites || {})[fid] || [], proofs = (auth.guardProofs || {})[fid] || [];
+    const branches = (auth.branches || {})[fid] || [];
+    if (!sites.length) return {sites, proofs:[], branches:[]};
+    let cache = guardCaches.get(auth);
+    if (!cache){ cache = new Map(); guardCaches.set(auth, cache); }
+    const previous = cache.get(fid);
+    if (previous && previous.sites === sites && previous.sourceProofs === proofs && previous.branches === branches) return previous;
+    const lines = sites.map(site => site.line).sort((a,b) => a - b);
+    const before = value => {
+      let lo = 0, hi = lines.length;
+      while (lo < hi){ const mid = (lo + hi) >>> 1; if (lines[mid] < value) lo = mid + 1; else hi = mid; }
+      return lo;
+    };
+    const uniqueProofs = proofs.filter(proof => before(proof.end + 1) - before(proof.start) === 1);
+    const index = {sites, sourceProofs:proofs, proofs:uniqueProofs, branches};
+    cache.set(fid, index);
+    return index;
+  }
+  function guardPlacements(auth, row){
+    const limit = 120, locations = new Map(), placements = [];
+    for (const edge of row.edges || []) locations.set(edge.from, edge.line);
+    if (Number.isSafeInteger(row.line) && row.line > 0) locations.set(row.fid, row.line);
+    const inside = (line, span) => Array.isArray(span) && span.length === 2 && line >= span[0] && line <= span[1];
+    let truncated = false;
+    for (const fid of row.nodes || []){
+      const {sites, proofs, branches} = guardIndex(auth, fid), selectedLine = locations.get(fid);
+      const regions = Number.isSafeInteger(selectedLine) ? ((auth.regions || {})[fid] || []).filter(r =>
+        selectedLine >= r.start && selectedLine <= r.end) : [];
+      const ambiguous = regions.some(r => r.condition && r.condition.op === 'unknown' &&
+        /Several execution positions share this source line/.test(r.condition.reason || r.condition.value || ''));
+      for (const site of sites){
+        if (placements.length >= limit){ truncated = true; break; }
+        let placement = 'unknown', reason = 'The selected source location does not establish this guard placement.';
+        if (auth.guardCoverage && auth.guardCoverage.status === 'skipped'){
+          reason = auth.guardCoverage.reason || 'Guard analysis was skipped.';
+        } else if (Number.isSafeInteger(selectedLine) && !ambiguous){
+          const proven = proofs.some(proof =>
+            site.line >= proof.start && site.line <= proof.end &&
+            regions.some(region => (region.evidence || []).some(item =>
+              item.path === site.path && item.line === proof.start &&
+              item.detail && item.detail.startsWith(proof.kind === 'branch' ? 'Branch:' : 'Enforced check:'))));
+          if (proven){
+            placement = 'on_path';
+            reason = 'The extracted check contributes at the selected call site or operation; this is not a safety verdict.';
+          } else if (branches.some(branch =>
+            inside(site.line, branch.yes) && inside(selectedLine, branch.no) ||
+            inside(site.line, branch.no) && inside(selectedLine, branch.yes))){
+            placement = 'another_branch';
+            reason = 'The guard and selected call site or operation are in opposite explicit branches.';
+          }
+        }
+        placements.push({name:site.name, argument:site.argument, path:site.path, line:site.line, placement, reason});
+      }
+      if (truncated) break;
+    }
+    return {placements, truncated};
+  }
+  function attachGuardPlacements(auth, row){
+    const result = guardPlacements(auth, row);
+    row.guardPlacements = result.placements;
+    if (result.truncated) row.guardPlacementsTruncated = true;
+    return row;
+  }
   function targetAt(auth, fid, line){
     const matches = (auth.targets || []).filter(t => t.fid === fid && t.line === line);
     return matches.length === 1 ? matches[0] : {fid, line:line || null};
@@ -298,7 +363,8 @@
         requirements:[{condition:entry.requirement || {op:'unknown'}, evidence:entry.evidence || []}]});
     }
     let cursor = 0;
-    const append = row => { if (out.paths.length >= opts.maxPaths) { cut(out, 'Result limit reached'); return false; } out.paths.push(row); return true; };
+    const append = row => { if (out.paths.length >= opts.maxPaths) { cut(out, 'Result limit reached'); return false; }
+      out.paths.push(attachGuardPlacements(auth, row)); return true; };
     while (cursor < queue.length){
       if (out.explored++ >= opts.maxStates){ cut(out, 'Search-state limit reached'); break; }
       if (!canEvaluate(out, opts)) break;
@@ -367,7 +433,7 @@
           const row = outcome(entry, p, Object.assign({}, state, {node:targetFid}), reqs, opts.context, goal);
           if (row.status === NO && opts.includeDenied === false) continue;
           if (out.paths.length >= opts.maxPaths){ cut(out, 'Result limit reached'); break; }
-          out.paths.push(row);
+          out.paths.push(attachGuardPlacements(auth, row));
         }
         if (out.truncated && out.reasons.some(r => r === 'Result limit reached' || r === 'Authorization-evaluation limit reached')) break;
       }

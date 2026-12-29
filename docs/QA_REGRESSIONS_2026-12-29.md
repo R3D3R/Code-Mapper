@@ -1,4 +1,4 @@
-# Regression QA — 2026-12-29
+# Regression QA - 2026-12-29
 
 This record covers the fixes on `dev` after the 2026-12-28 framework review. It separates successful map generation and viewer checks from authorization coverage. The prior [pinned framework review](LARGE_PROJECT_QA.md) remains a historical record of its original results.
 

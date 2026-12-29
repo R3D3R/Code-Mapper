@@ -476,8 +476,35 @@ def _vb_nodes(source):
 
 def _vb_statement(line, tokens):
     text = ''.join(t.v for t in tokens).lower()
+    if text.startswith(('goto', 'onerrorgoto')):
+        return _node('opaque', line, line, body=[], reason='goto control flow')
     stop = text.startswith(('exitsub', 'exitfunction', 'response.end', 'err.raise'))
     return _node('stop' if stop else 'expr', line, line, tokens=tokens)
+
+
+def _branch_span(nodes):
+    """Use statement lines, excluding braces shared by sibling branches."""
+    statements = [child for node in nodes for child in (node['body'] if node['kind'] == 'block' else [node])]
+    return [min(node['start'] for node in statements), max(node['end'] for node in statements)] if statements else None
+
+
+def _single_guard_condition(condition):
+    """A single Boolean check must run before either branch is selected."""
+    if condition['op'] == 'not':
+        condition = condition['arg']
+    return condition['op'] in ('authenticated', 'permission', 'role', 'scope', 'claim', 'context')
+
+
+def _has_unstructured_jump(nodes):
+    pending = list(nodes)
+    while pending:
+        node = pending.pop()
+        if node['kind'] == 'opaque' and node.get('reason') == 'goto control flow':
+            return True
+        pending.extend(node.get('body', ()))
+        pending.extend(node.get('yes', ()))
+        pending.extend(node.get('no', ()))
+    return False
 
 
 class Walker:
@@ -486,6 +513,8 @@ class Walker:
         self.lines, self.evidence, self.returns = {}, {}, []
         self.normal_returns, self.enforces = [], False
         self.evidence_limited = False
+        self.branches = []
+        self.guard_proofs = []
 
     def provenance(self, *groups):
         """Bound explanatory citations without dropping any access condition."""
@@ -513,24 +542,29 @@ class Walker:
             if value['op'] != 'true':
                 self.evidence[line] = self.provenance(self.evidence[line], evidence) if line in self.evidence else evidence
 
-    def walk(self, nodes, condition=TRUE, evidence=()):
+    def walk(self, nodes, condition=TRUE, evidence=(), structural=True):
         for node in nodes:
             kind = node['kind']
             if kind == 'block':
-                condition = self.walk(node['body'], condition, evidence)
+                condition = self.walk(node['body'], condition, evidence, structural)
                 continue
             if kind == 'if':
                 before = condition
                 self.mark(node['start'], node['header_end'], condition, evidence)
+                yes_span, no_span = _branch_span(node['yes']), _branch_span(node['no'])
+                if structural and yes_span and no_span and (yes_span[1] < no_span[0] or no_span[1] < yes_span[0]):
+                    self.branches.append({'line': node['start'], 'yes': yes_span, 'no': no_span})
                 enforced = self.predicates.enforcement(node['condition'])
                 if enforced:
                     condition = combine('all', condition, enforced)
                     self.enforces = True
                 predicate = self.predicates.expression(node['condition'])
+                if structural and _single_guard_condition(predicate):
+                    self.guard_proofs.append({'start': node['start'], 'end': node['header_end'], 'kind': 'branch'})
                 item = {'path': self.path, 'line': node['start'], 'detail': 'Branch: ' + _text(node['condition'])}
                 branch_evidence = self.provenance(evidence, [item])
-                yes = self.walk(node['yes'], combine('all', condition, predicate), branch_evidence)
-                no = self.walk(node['no'], combine('all', condition, negate(predicate)), branch_evidence)
+                yes = self.walk(node['yes'], combine('all', condition, predicate), branch_evidence, structural)
+                no = self.walk(node['no'], combine('all', condition, negate(predicate)), branch_evidence, structural)
                 condition = combine('any', yes, no)
                 # A rejoining branch adds no requirement to later statements.
                 if condition != before:
@@ -541,7 +575,7 @@ class Walker:
                 condition = combine('all', condition, unknown('Unresolved ' + node['reason']))
                 evidence = self.provenance(evidence, [item])
                 self.mark(node['start'], node['end'], condition, evidence)
-                self.walk(node['body'], condition, evidence)
+                self.walk(node['body'], condition, evidence, False)
                 continue
             self.mark(node['start'], node['end'], condition, evidence)
             if kind in ('return', 'stop'):
@@ -561,6 +595,8 @@ class Walker:
                 if enforced:
                     self.enforces = True
                     condition = combine('all', condition, enforced)
+                    if structural and enforced['op'] != 'unknown':
+                        self.guard_proofs.append({'start': node['start'], 'end': node['end'], 'kind': 'enforced'})
                     evidence = self.provenance(evidence, [{'path': self.path, 'line': node['start'],
                                                            'detail': 'Enforced check: ' + _text(node['tokens'])}])
         return condition
@@ -781,9 +817,9 @@ def analyze(B):
     if len(B.m.F) > MAX_GUARD_BODIES:
         reason = ('Authorization guard analysis skipped: ' + str(len(B.m.F)) +
                   ' function and file bodies exceed the ' + str(MAX_GUARD_BODIES) + '-body budget.')
-        return {'regions': {}, 'returns': {}, 'continuations': {}, 'limitations': [reason],
+        return {'regions': {}, 'branches': {}, 'guard_proofs': {}, 'returns': {}, 'continuations': {}, 'limitations': [reason],
                 'guard_coverage': {'status': 'skipped', 'reason': reason}}
-    result = {'regions': {}, 'returns': {}, 'limitations': []}
+    result = {'regions': {}, 'branches': {}, 'guard_proofs': {}, 'returns': {}, 'limitations': []}
     nodes_by_fid, declarations = {}, {}
     functions_by_file = {}
     for fid, fn in enumerate(B.m.F):
@@ -931,7 +967,7 @@ def analyze(B):
                 call_effects[key] = unknown('Called helper may deny authorization: ' + name)
             walker = Walker(Predicates(profile, language, helpers, enforcers, include_rules, call_effects), rel, fn[2], fn[3])
             try:
-                continuation = walker.walk(nodes)
+                continuation = walker.walk(nodes, structural=not _has_unstructured_jump(nodes))
                 regions = walker.regions()
                 if walker.evidence_limited:
                     result['limitations'].append('Authorization evidence abbreviated in ' + rel + ':' + str(fn[2]) +
@@ -940,6 +976,14 @@ def analyze(B):
                     result['regions'][str(fid)] = regions
                 else:
                     result['regions'].pop(str(fid), None)
+                if walker.branches:
+                    result['branches'][str(fid)] = walker.branches
+                else:
+                    result['branches'].pop(str(fid), None)
+                if walker.guard_proofs:
+                    result['guard_proofs'][str(fid)] = walker.guard_proofs
+                else:
+                    result['guard_proofs'].pop(str(fid), None)
                 predicate = None
                 if walker.returns:
                     summary = combine('any', *walker.returns)

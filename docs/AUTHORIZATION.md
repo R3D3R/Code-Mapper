@@ -27,6 +27,20 @@ Checks before a call are not automatically enforced checks: discarded Boolean re
 checks do not protect earlier operations. Recognized branch and early-denial patterns contribute
 conditions; ambiguous same-line ordering and unsupported control flow remain unknown.
 
+The path drawer labels a recorded guard as **on this path**, **on another branch**, or **unknown**.
+Another branch is shown only when the extracted branch relationship proves it; an absent guard alone
+does not prove that relationship. A guard on a path is evidence of its location, not proof that it
+enforces authorization. The result also labels exact and guessed edges and places the mapped input,
+filters, and guards beside relevant sink details. A listed filter is not a safety verdict.
+Flagged SQL and output rows may include bounded, numbered source lines and related declarations.
+Related references are unlinked search candidates, not proven filtering or authorization on that path.
+
+**Reviewed** and **blocked** are manual triage markers, separate from the computed access status.
+They persist locally when browser storage is available and can be exported or imported from the
+Exports tab. Saved records are tied to source, analyzer, and generated-map fingerprints plus the path's
+entry, destination, and ordered edge/call-site identity. A changed map cannot silently inherit an
+older review. If storage is unavailable, the in-page markers and explicit export still work.
+
 Role paths and input-flow witnesses are separate. Reaching a file-write function does not establish
 control of its filename or contents. The existing Data flows tab shows the extracted input-to-sink
 evidence. Multi-request state transitions are not inferred merely from role reachability.

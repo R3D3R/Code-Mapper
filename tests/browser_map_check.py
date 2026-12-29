@@ -2,7 +2,7 @@
 """Optional offline Chromium rendering check for a generated map.
 
 Usage: python tests/browser_map_check.py map.html --name wordpress.html
-Checks the initial page and #roles in separate temporary browser profiles.
+Checks the initial page, #roles, and #exports in separate temporary browser profiles.
 Only the generated viewer runs; no project application or HTTP server is started.
 The JSON report omits local source, map, browser-profile, and executable paths.
 """
@@ -25,8 +25,12 @@ import time
 LANDMARKS = {'main', 'tabs', 'pname', 'data'}
 VOID_TAGS = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
              'link', 'meta', 'param', 'source', 'track', 'wbr'}
+EXPORT_BUTTONS = {'Download ' + name for name in
+                  ('roles.json', 'nodes.csv', 'edges.csv', 'flows.csv',
+                   'graph.json', 'graph.graphml')}
 CONTROLS = {'Find paths from selected roles',
-            'Find roles and entries reaching destination', 'Export role profiles'}
+            'Find roles and entries reaching destination', 'Export role profiles',
+            'Export review state'} | EXPORT_BUTTONS
 CATEGORIES = ('Runtime policies and deployment assumptions', 'Scan gaps',
               'Analysis limits reached', 'Evidence details shortened',
               'How to interpret paths', 'Other analysis notes')
@@ -44,7 +48,8 @@ class RenderedMap(HTMLParser):
         self.seen = set()
         self.text = {name: 0 for name in LANDMARKS}
         self.main_elements = self.tab_buttons = self.coverage_categories = 0
-        self.roles_selected = self.coverage = False
+        self.roles_selected = self.exports_selected = self.coverage = False
+        self.import_review_present = False
         self.coverage_notices = 0
         self.controls = set()
         self.markers = set()
@@ -63,6 +68,8 @@ class RenderedMap(HTMLParser):
             self.tab_buttons += 1
             if name == 't-roles' and 'on' in attrs.get('class', '').split():
                 self.roles_selected = True
+            if name == 't-exports' and 'on' in attrs.get('class', '').split():
+                self.exports_selected = True
         if tag not in VOID_TAGS:
             self.stack.append([tag, active, '' if tag in ('button', 'summary') else None])
 
@@ -78,6 +85,7 @@ class RenderedMap(HTMLParser):
         if 'main' in active:
             sample = self.tail + data
             self.markers.update(marker for marker in MARKERS if marker in sample)
+            self.import_review_present |= 'Import review state' in sample
             self.tail = sample[-160:]
         for frame in reversed(self.stack):
             if frame[2] is not None:
@@ -96,14 +104,14 @@ class RenderedMap(HTMLParser):
                 if kind == 'summary':
                     if label.startswith('Framework coverage and limitations'):
                         self.coverage = True
-                        count = re.search(r'— (\d+) notices', label)
+                        count = re.search(r'- (\d+) notices', label)
                         self.coverage_notices = int(count[1]) if count else 0
                     if label.startswith(CATEGORIES):
                         self.coverage_categories += 1
             del self.stack[index:]
             break
 
-    def checks(self, roles=False):
+    def checks(self, roles=False, exports=False):
         result = {
             'landmarks_present': LANDMARKS <= self.seen,
             'project_heading_rendered': self.text['pname'] > 0,
@@ -122,6 +130,13 @@ class RenderedMap(HTMLParser):
                 'static_runtime_explanation_present': MARKERS[2] in self.markers,
                 'framework_and_profile_coverage_present': all(m in self.markers for m in MARKERS[3:]),
                 'grouped_coverage_present': self.coverage and (not self.coverage_notices or self.coverage_categories > 0),
+            })
+        if exports:
+            result.update({
+                'exports_tab_selected': self.exports_selected,
+                'all_export_formats_present': EXPORT_BUTTONS <= self.controls,
+                'review_export_present': 'Export review state' in self.controls,
+                'review_import_present': self.import_review_present,
             })
         return result
 
@@ -143,7 +158,7 @@ def check_view(browser, map_path, view, timeout, no_sandbox=False):
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix='codemapper-browser-') as temporary:
         directory = Path(temporary)
-        url = map_path.as_uri() + ('#roles' if view == 'roles' else '')
+        url = map_path.as_uri() + ('#' + view if view in ('roles', 'exports') else '')
         command = [browser, '--headless', '--disable-gpu', '--dump-dom',
                    '--no-first-run', '--no-default-browser-check', '--no-pings',
                    '--disable-background-networking', '--disable-component-update',
@@ -188,7 +203,7 @@ def check_view(browser, map_path, view, timeout, no_sandbox=False):
         except (ValueError, RecursionError):
             result['error'] = 'rendered_dom_parse_failed'
             return result
-        result['checks'] = parsed.checks(roles=view == 'roles')
+        result['checks'] = parsed.checks(roles=view == 'roles', exports=view == 'exports')
         result['counts'] = {'tab_buttons': parsed.tab_buttons, 'main_elements': parsed.main_elements,
                             'main_text_characters': parsed.text['main'],
                             'coverage_categories': parsed.coverage_categories,
@@ -225,7 +240,7 @@ def main(argv=None):
             for block in iter(lambda: handle.read(1024 * 1024), b''):
                 digest.update(block)
             report['map_sha256'] = digest.hexdigest()
-        for view in ('initial', 'roles'):
+        for view in ('initial', 'roles', 'exports'):
             report['views'].append(check_view(browser, map_path, view, args.timeout, args.no_sandbox))
         report['ok'] = all(view['ok'] for view in report['views'])
     print(json.dumps(report, indent=2))

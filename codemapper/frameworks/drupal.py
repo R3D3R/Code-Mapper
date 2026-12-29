@@ -132,11 +132,11 @@ def _access(B, acc, services, lowest):
     if not acc:
         return 'internal', 'No access requirement: AccessManager::check() denies the route when no access check applies.', -1
     if str(acc.get('_access', '')).upper() == 'TRUE':
-        return 'public', "_access: 'TRUE' — anyone, including anonymous visitors.", -1
+        return 'public', "_access: 'TRUE' - anyone, including anonymous visitors.", -1
     if str(acc.get('_access', '')).upper() == 'FALSE' and len(acc) == 1:
-        return 'internal', "_access: 'FALSE' — never reachable directly.", -1
+        return 'internal', "_access: 'FALSE' - never reachable directly.", -1
     if str(acc.get('_user_is_logged_in', '')).upper() == 'FALSE' and len(acc) == 1:
-        return 'public', '_user_is_logged_in: FALSE — anonymous visitors only.', -1
+        return 'public', '_user_is_logged_in: FALSE - anonymous visitors only.', -1
     if str(acc.get('_user_is_logged_in', '')).upper() == 'TRUE' and set(acc) <= {'_user_is_logged_in', '_csrf_token'}:
         return 'login', 'Any logged-in user' + (' with a valid CSRF token.' if '_csrf_token' in acc else '.'), -1
     parts, gate_fid = [], -1
