@@ -23,10 +23,30 @@ def prepare(B):
     B.notes.append("phpBB: ACP/MCP/UCP module classes are dispatched by p_master (their main($id, $mode) is an entry point behind the panel's own login and permission checks); routes come from routing YAML with service ids resolved through the container YAML.")
 
 
+def _global_ucp_modes(B):
+    """Find UCP modules loaded before the registered-user branch."""
+    if not B.has_app_file('ucp.php'):
+        return {}
+    source = B.read_app('ucp.php')
+    start = source.find('switch ($mode)')
+    end = source.find('if (!$default)', start)
+    if start < 0 or end < 0:
+        return {}
+    block = source[start:end]
+    cases = list(re.finditer(r"\bcase\s+(['\"])([^'\"]+)\1\s*:", block))
+    modes = {}
+    for index, case in enumerate(cases):
+        body = block[case.end():cases[index + 1].start() if index + 1 < len(cases) else len(block)]
+        for module in re.findall(r"\$module->load\(\s*['\"]ucp['\"]\s*,\s*['\"](\w+)['\"]", body):
+            modes[module.lower()] = case.group(2)
+    return modes
+
+
 def entries(B):
     m = B.m
     B.routes_declared.add('php')
     mains = []
+    global_modes = _global_ucp_modes(B)
     for ci, c in enumerate(m.classes):
         mm = re.match(r'(acp|mcp|ucp)_\w+$', c[1])
         rel = B.local_path(B.files[c[2]][0])
@@ -37,10 +57,22 @@ def entries(B):
             continue
         kind = mm.group(1)
         lvl = {'acp': 'perm', 'mcp': 'perm', 'ucp': 'login'}[kind]
+        module = c[1][4:].lower()
+        global_mode = global_modes.get(module) if kind == 'ucp' else None
+        register = global_mode == 'register' and module == 'register'
+        if register:
+            lvl = 'phpbb-register'
+        elif global_mode:
+            lvl = 'phpbb-global'
         note = {'acp': 'Administration control panel module: adm/index.php requires an admin session and the module\'s a_ permission (module auth in its _info file).',
                 'mcp': 'Moderator control panel module: needs moderator (m_) permissions as declared in its _info file.',
                 'ucp': 'User control panel module: needs a logged-in user for most modes; some modes (register, login, activate) are for guests.'}[kind]
-        url = {'acp': 'adm/index.php', 'mcp': 'mcp.php', 'ucp': 'ucp.php'}[kind] + '?i=' + c[1][4:] + '&mode=…'
+        if register:
+            note = 'Registration is for guests; the board can disable registration in its runtime configuration.'
+        elif global_mode:
+            note = 'Global UCP mode: request and handler conditions determine whether the operation proceeds.'
+        url = ('ucp.php?mode=' + global_mode if global_mode else
+               {'acp': 'adm/index.php', 'mcp': 'mcp.php', 'ucp': 'ucp.php'}[kind] + '?i=' + c[1][4:] + '&mode=…')
         B.add_entry(kind.upper() + ' module', url, t, c[1] + '::main', lvl, owner=t, line=m.F[t][2], note=note, route={'path': url, 'controller': c[1]})
         mains.append(t)
     pm = m.fid_of('p_master', 'load_active')

@@ -147,6 +147,23 @@ class JoomlaRootTests(unittest.TestCase):
         self.assertEqual(len(checks), 4)
         self.assertTrue(all(c[1] == c[2] for c in checks), checks)
 
+    def test_administrator_tasks_keep_backend_login_requirement(self):
+        data = self.scan(self.source)
+        admin = [entry for entry in data['entries'] if entry[0] == 'Administrator controller task']
+        site = [entry for entry in data['entries'] if entry[0] == 'Site controller task']
+        self.assertTrue(admin)
+        self.assertTrue(site)
+        self.assertTrue(all(entry[5] == 'joomla-admin' for entry in admin))
+        self.assertTrue(all(entry[5] == 'public' for entry in site))
+        admin_ids = {entry[3] for entry in admin}
+        requirements = [entry['requirement'] for entry in data['auth']['entries']
+                        if entry['fid'] in admin_ids and entry['label'].startswith('administrator/')]
+        self.assertTrue(requirements)
+        self.assertTrue(all(requirement == {'op': 'all', 'args': [
+            {'op': 'authenticated'}, {'op': 'permission', 'value': 'core.login.admin'},
+            {'op': 'unknown', 'value': 'Component core.manage authorization depends on deployed asset'}]}
+                            for requirement in requirements))
+
     def test_multiple_roots_are_explicitly_rejected(self):
         write_fixture(self.wrapper / 'second')
         with self.assertRaisesRegex(SystemExit, 'Multiple PHP application roots'):

@@ -245,6 +245,42 @@ wp_schedule_event(time(), 'hourly', 'outside_cron');
         self.assertEqual(kinds['phpBB route'], 1)
         self.assertGreater(nested['totals']['Include edges'], 0)
 
+    def test_phpbb_global_ucp_modes_keep_source_dispatch_and_runtime_conditions(self):
+        files = dict(PHPBB)
+        files['ucp.php'] = '''<?php
+$module = new p_master();
+switch ($mode) {
+    case 'activate': $module->load('ucp', 'activate'); break;
+    case 'resend_act': $module->load('ucp', 'resend'); break;
+    case 'register': if ($user->data['is_registered']) { return; }
+        $module->load('ucp', 'register'); break;
+    case 'confirm': $module->load('ucp', 'confirm'); break;
+}
+if (!$default) { return true; }
+if (!$user->data['is_registered']) { return false; }
+'''
+        files['includes/ucp/ucp_register.php'] = '<?php class ucp_register { public function main($id, $mode) { echo "register"; } }'
+        for module in ('activate', 'resend', 'confirm'):
+            files['includes/ucp/ucp_' + module + '.php'] = ('<?php class ucp_' + module +
+                ' { public function main($id, $mode) { echo "global"; } }')
+        files['includes/ucp/ucp_profile.php'] = '<?php class ucp_profile { public function main($id, $mode) { echo "profile"; } }'
+        write_files(self.source, files)
+        data = self.scan(self.source)
+        modules = {entry[1]: entry for entry in data['entries'] if entry[0] == 'UCP module'}
+        self.assertEqual(modules['ucp.php?mode=register'][5], 'phpbb-register')
+        self.assertEqual(modules['ucp.php?i=profile&mode=…'][5], 'login')
+        for mode in ('activate', 'resend_act', 'confirm'):
+            label = 'ucp.php?mode=' + mode
+            self.assertEqual(modules[label][5], 'phpbb-global')
+            entry = next(entry for entry in data['auth']['entries'] if entry['label'] == label)
+            self.assertEqual(entry['requirement'], {'op': 'unknown',
+                'value': 'Global UCP mode depends on handler and request state'})
+        register = next(entry for entry in data['auth']['entries']
+                        if entry['label'] == 'ucp.php?mode=register')
+        self.assertEqual(register['requirement'], {'op': 'all', 'args': [
+            {'op': 'not', 'arg': {'op': 'authenticated'}},
+            {'op': 'unknown', 'value': 'Registration enabled by board configuration'}]})
+
     def test_wrapper_names_do_not_trigger_application_vendor_or_test_filters(self):
         self.prefix = 'tests/vendor/application/'
         self.source = self.wrapper / self.prefix

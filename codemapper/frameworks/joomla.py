@@ -13,7 +13,7 @@ import re
 
 GROUP_ORDER = ['Public', 'Guest', 'Registered', 'Author', 'Editor', 'Publisher', 'Manager', 'Administrator', 'Super Users']
 APP = (('api/components/', 'API', 'token', 'API application: the request must authenticate through an api-authentication plugin (token or basic), unless the route is marked public.'),
-       ('administrator/components/', 'Administrator', 'login', 'Administrator application: a logged-in user with core.login.admin is needed; the task itself checks the component permission.'),
+       ('administrator/components/', 'Administrator', 'joomla-admin', 'Administrator application: core.login.admin is needed; component dispatch checks core.manage on the selected component, and the task may add checks.'),
        ('components/', 'Site', 'public', 'Site application: reachable by visitors; the task must check the user and token itself.'))
 
 

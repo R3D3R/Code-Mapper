@@ -53,8 +53,40 @@ def _path_matches(pattern, path):
     if body.endswith('.*'):
         body, end = body[:-2], False
 
+    def required_suffix():
+        # A terminal literal can rule out an otherwise unsupported regex.
+        if not end:
+            return ''
+        depth, bracket, escaped = 0, False, False
+        for pos, char in enumerate(body):
+            if escaped:
+                escaped = False
+            elif char == '\\':
+                escaped = True
+            elif bracket:
+                bracket = char != ']'
+            elif char == '[':
+                bracket = True
+            elif char == '(':
+                if body[pos:pos + 2] == '(?' and body[pos:pos + 3] != '(?:':
+                    return ''
+                depth += 1
+            elif char == ')':
+                depth -= 1
+                if depth < 0:
+                    return ''
+            elif char == '|' and depth == 0:
+                return ''
+        if depth or bracket or escaped:
+            return ''
+        match = re.search(r'[A-Za-z0-9_/-]+$', body)
+        return match.group() if match and (match.start() == 0 or body[match.start() - 1] != '\\') else ''
+
     def unsupported(prefix):
         # A top-level alternative or option group can invalidate a literal prefix.
+        suffix = required_suffix()
+        if suffix and not path.endswith(suffix):
+            return False
         if not begin or path.startswith(prefix):
             return None
         depth, bracket, escaped = 0, False, False
@@ -847,6 +879,9 @@ class Collector:
         text = str(entry[7] or '') + ' ' + ' '.join(attrs)
         method = entry[2] or route.get('methods', '')
         framework = self.framework
+        mount_dependencies = str(route.get('dependency_text') or '') if framework == 'fastapi' else ''
+        if mount_dependencies:
+            text += ' ' + mount_dependencies
         gate = (getattr(self.B, 'auth_guards', {}) or {}).get('returns', {}).get(str(entry[6]))
         if gate is not None and framework == 'wordpress':
             return gate
@@ -942,6 +977,9 @@ class Collector:
                 # Composed classes cannot be flattened into conjunctive name checks.
                 return atom('unknown', 'Composed permission-class expression')
             requirements = []
+            if framework == 'fastapi' and mount_dependencies.strip() and not re.fullmatch(
+                    r'\s*(?:(?:\[\s*\]|\(\s*\)|None)\s*)+', mount_dependencies):
+                requirements.append(atom('unknown', 'Router or application mount dependency enforcement'))
             if re.search(r'\bAllowAny\b', text):
                 requirements.append(atom('true'))
             if 'IsAuthenticatedOrReadOnly' in text:
@@ -995,8 +1033,20 @@ class Collector:
                         selected = True
                         break
                     methods = _strings(rule.get('methods', []))
-                    if methods and method and method not in methods:
-                        continue
+                    if 'methods' in rule:
+                        allowed_methods = {item.upper() for item in methods}
+                        route_methods = {item.strip().upper() for item in method.split(',')} if method else set()
+                        known = {'GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'TRACE', 'CONNECT'}
+                        if not allowed_methods or not allowed_methods <= known or not route_methods <= known or not route_methods:
+                            requirements.append(atom('unknown', 'Symfony access rule method coverage is unresolved'))
+                            selected = True
+                            break
+                        if route_methods.isdisjoint(allowed_methods):
+                            continue
+                        if not route_methods <= allowed_methods:
+                            requirements.append(atom('unknown', 'Symfony access rules differ across entry methods'))
+                            selected = True
+                            break
                     roles = _strings(rule.get('roles', rule.get('role', [])))
                     requirements.append(combine('any', [_symfony_attribute(role) for role in roles]) if roles else atom('unknown', 'Symfony access rule without literal roles'))
                     selected = True
@@ -1017,6 +1067,14 @@ class Collector:
             return atom('true') if entry[7] in ('AllowAnonymous', '__return_true', 'AllowAny') else atom('unknown', 'Entry is labelled public; global or custom access rules may apply')
         if entry[5] == 'login':
             return atom('authenticated')
+        if framework == 'joomla' and entry[5] == 'joomla-admin':
+            return combine('all', [atom('authenticated'), atom('permission', 'core.login.admin'),
+                                   atom('unknown', 'Component core.manage authorization depends on deployed asset')])
+        if framework == 'phpbb' and entry[5] == 'phpbb-register':
+            return combine('all', [{'op': 'not', 'arg': atom('authenticated')},
+                                   atom('unknown', 'Registration enabled by board configuration')])
+        if framework == 'phpbb' and entry[5] == 'phpbb-global':
+            return atom('unknown', 'Global UCP mode depends on handler and request state')
         if entry[5] in ('internal', 'content', 'guess'):
             return atom('unknown', 'Invocation context: ' + entry[5])
         return atom('unknown', 'Entry access rules are not fully resolved')
@@ -1039,10 +1097,22 @@ def collect(B):
         if path and not path.startswith(collector.prefix):
             continue
         requirement = collector.requirement(entry)
-        collector.reference(requirement, path, entry[9] or 1)
+        collector.reference(requirement, path,
+                            B.m.F[fid][2] if collector.framework == 'django' else entry[9] or 1)
         result['entry_requirements'][str(index)] = requirement
         result['entry_scopes'][str(index)] = collector.scope
-        result['entry_evidence'][str(index)] = [{'path': path, 'line': entry[9] or 1, 'detail': 'Entry authorization declaration (' + collector.framework + ')'}]
+        evidence = [{'path': path, 'line': entry[9] or 1,
+                     'detail': 'Entry authorization declaration (' + collector.framework + ')'}]
+        if collector.framework == 'django':
+            route = B.routes[entry[11]] if 0 <= entry[11] < len(B.routes) else {}
+            registration = route.get('file')
+            line = route.get('line')
+            if registration in B.source_paths and isinstance(line, int) and line > 0:
+                evidence = [{'path': registration, 'line': line, 'detail': 'Django URL registration'},
+                            {'path': path, 'line': B.m.F[fid][2], 'detail': 'Resolved handler declaration'}]
+            else:
+                evidence[0]['line'] = B.m.F[fid][2]
+        result['entry_evidence'][str(index)] = evidence
     for collector in collectors.values():
         result['roles'] += list(collector.roles.values())
         result['coverage'].append({'framework': collector.framework, 'scope': collector.scope,

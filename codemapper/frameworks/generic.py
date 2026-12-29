@@ -9,8 +9,80 @@ Entry points found here (in addition to what framework modules register):
 import collections
 import re
 
+from .. import yamlish
+
 ACTIVE = ('c', 'm', 's', 'n', 'src', 'inc', 'k', 'o', 'fl', 'g')
 RX_ATTR_ROUTE = re.compile(r'^(?:[\w\\]*\\)?(Route|Get|Post|Put|Patch|Delete|Head|Options|Any|Match|Http(?:Get|Post|Put|Patch|Delete))\s*\((.*)\)\s*$', re.S)
+
+
+def _docblock_route(lines, line):
+    """Read a literal @Route immediately before a PHP declaration."""
+    pos = line - 2
+    while pos >= 0 and not lines[pos].strip():
+        pos -= 1
+    if pos < 0 or not lines[pos].strip().endswith('*/'):
+        return None
+    end = pos
+    while pos >= 0 and end - pos <= 40 and '/**' not in lines[pos]:
+        pos -= 1
+    if pos < 0 or end - pos > 40:
+        return None
+    comment = '\n'.join(lines[pos:end + 1])
+    match = re.search(r'''(?m)^\s*(?:\*|/\*\*)\s*@Route\s*\(\s*(['"])(/[^'"\r\n]*)\1''', comment)
+    if not match or '\\' in match.group(2) or '$' in match.group(2):
+        return None
+    methods = re.search(r'methods\s*=\s*\{([^}]*)\}', comment)
+    verbs = re.findall(r'''['"]([A-Z]+)['"]''', methods.group(1)) if methods else []
+    return match.group(2), ', '.join(verbs) if verbs else 'ANY', pos + 1
+
+
+def _php_code(source):
+    """Blank PHP strings and comments before matching literal bundle registrations."""
+    pattern = r'''"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|/\*[\s\S]*?\*/|//[^\n]*|\#[^\n]*'''
+    return re.sub(pattern, lambda match: ''.join('\n' if c == '\n' else ' ' for c in match.group()), source)
+
+
+def _symfony_annotation_imports(B):
+    """Resolve retained bundle registrations and literal annotation imports."""
+    if 'symfony' not in B.frameworks or not B.has_app_file('app/AppKernel.php'):
+        return []
+    kernel = _php_code(B.read_app('app/AppKernel.php'))
+    candidates = []
+    for rel in B.source_paths:
+        local = B.local_path(rel, 'php')
+        if not local or not local.startswith('src/') or not local.endswith('Bundle.php'):
+            continue
+        source = _php_code(B.read(rel))
+        match = re.search(r'(?m)^\s*class\s+(\w+Bundle)\s+extends\s+Bundle\b', source)
+        namespace = re.search(r'(?m)^\s*namespace\s+([A-Za-z_]\w*(?:\\[A-Za-z_]\w*)*)\s*;', source)
+        if match and namespace:
+            candidates.append((match.group(1), namespace.group(1) + '\\' + match.group(1), rel.rpartition('/')[0] + '/'))
+    counts = collections.Counter(name for name, _, _ in candidates)
+    bundles = collections.defaultdict(set)
+    for name, qualified, directory in candidates:
+        full = r'(?m)^\s*new\s+\\?' + re.escape(qualified) + r'\s*\('
+        short = r'(?m)^\s*new\s+' + re.escape(name) + r'\s*\('
+        if re.search(full, kernel) or counts[name] == 1 and re.search(short, kernel):
+            bundles[name].add(directory)
+    imports = []
+    for name in ('app/config/routing.yml', 'app/config/routing.yaml'):
+        if not B.has_app_file(name):
+            continue
+        try:
+            data = yamlish.loads(B.read_app(name)) or {}
+        except (ValueError, TypeError, RecursionError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        for rule in data.values():
+            if not isinstance(rule, dict) or rule.get('type') != 'annotation':
+                continue
+            resource, prefix = rule.get('resource'), rule.get('prefix', '')
+            match = re.fullmatch(r'@(\w+Bundle)/Controller/', resource) if isinstance(resource, str) else None
+            if not match or len(bundles[match.group(1)]) != 1 or not isinstance(prefix, str) or not re.fullmatch(r'(?:/[A-Za-z0-9_/-]*)?', prefix):
+                continue
+            imports.append((next(iter(bundles[match.group(1)])) + 'Controller/', prefix, B.app_path(name)))
+    return imports
 
 
 def entries(B):
@@ -94,6 +166,29 @@ def entries(B):
     if found:
         B.routes_declared.add('php')
 
+    # Legacy Symfony annotations become routes only when the bundle and its import are retained.
+    annotation_fids = set()
+    imports = _symfony_annotation_imports(B)
+    for ci, cls in enumerate(m.classes) if imports else ():
+        rel = files[cls[2]][0]
+        matches = [(prefix, source) for directory, prefix, source in imports if rel.startswith(directory)]
+        if not matches or cls[0] != 'class':
+            continue
+        lines = m.read(rel).splitlines()
+        class_route = _docblock_route(lines, cls[3])
+        class_prefix = class_route[0] if class_route else ''
+        for fid in B.method_fids(ci):
+            route = _docblock_route(lines, m.F[fid][2])
+            if route is None:
+                continue
+            for prefix, source in matches:
+                path = '/' + '/'.join(part.strip('/') for part in (prefix, class_prefix, route[0]) if part.strip('/'))
+                B.add_entry('Route (annotation)', path, fid, '', 'public?', owner=fid, line=m.F[fid][2], method=route[1],
+                            note='Literal @Route imported by ' + source + '; firewall rules are evaluated separately.',
+                            route={'path': path, 'methods': route[1], 'controller': cls[1],
+                                   'extra': {'annotation': rel + ':' + str(route[2]), 'import': source}})
+                annotation_fids.add(fid)
+
     # guessed controller actions (only when nothing declared routes for that language)
     for lang in ('php', 'py', 'cs'):
         if not B.profiles.get(lang):
@@ -117,6 +212,8 @@ def entries(B):
             if not (crx.search(c[1]) or prx.search(local)):
                 continue
             for fid in B.method_fids(ci):
+                if fid in annotation_fids:
+                    continue
                 B.add_entry('Controller action (guessed)', c[1] + '::' + m.F[fid][0], fid, '', 'guess', owner=fid, line=m.F[fid][2],
                             note='Public method of a class that looks like a controller. Routing was not read from configuration, so whether and how it is reachable is not known.')
 

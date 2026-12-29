@@ -319,6 +319,25 @@ add_role('real', 'Real', ['edit'=>true]);
                 self.assertEqual(result['entry_requirements']['0']['op'], expected)
                 self.assertFalse(any(row['label'].startswith('IS_AUTHENTICATED') for row in result['roles']))
 
+    def test_symfony_nonanchored_xml_rule_cannot_hide_literal_users_rule(self):
+        source = "security:\n  access_control:\n    - {path: '/(unread|starred|archive).xml$', roles: PUBLIC_ACCESS}\n    - {path: '/tags/(.*).xml$', roles: PUBLIC_ACCESS}\n    - {path: '^/users', roles: ROLE_SUPER_ADMIN}\n    - {path: '^/', roles: ROLE_USER}\n"
+        for path, expected in (('/users/new', {'op': 'role', 'value': 'ROLE_SUPER_ADMIN'}),
+                               ('/users/new.xml', {'op': 'unknown', 'value': 'Unsupported access_control path pattern'})):
+            with self.subTest(path=path):
+                result = collect(self.build('symfony', {'app/config/security.yml': source}, route={'path': path}))
+                self.assertEqual(result['entry_requirements']['0'], expected)
+
+    def test_symfony_method_specific_rule_does_not_allow_mixed_verb_entry(self):
+        source = "security:\n  access_control:\n    - {path: '^/users', methods: [GET], roles: ROLE_SUPER_ADMIN}\n    - {path: '^/', roles: ROLE_USER}\n"
+        for verb, expected in (('GET', {'op': 'role', 'value': 'ROLE_SUPER_ADMIN'}),
+                               ('POST', {'op': 'role', 'value': 'ROLE_USER'}),
+                               ('GET, POST', {'op': 'unknown', 'value': 'Symfony access rules differ across entry methods'}),
+                               ('ANY', {'op': 'unknown', 'value': 'Symfony access rule method coverage is unresolved'})):
+            with self.subTest(verb=verb):
+                build = self.build('symfony', {'app/config/security.yml': source}, route={'path': '/users/new'})
+                build.entries[0][2] = verb
+                self.assertEqual(collect(build)['entry_requirements']['0'], expected)
+
     def test_symfony_prefix_rejection_preserves_alternatives_and_optional_literals(self):
         from codemapper.role_adapters import _path_matches
         cases = [
@@ -331,6 +350,11 @@ add_role('real', 'Real', ['edit'=>true]);
             ('^/api{0,2}/(doc|info)', '/ap/doc', None),
             ('^/api(?i:doc)', '/API/doc', None),
             ('/api/(doc|info)', '/login', None),
+            ('/(unread|starred).xml$', '/users/new', False),
+            ('/tags/(.*).xml$', '/users/new.xml', None),
+            ('/foo.xml$|/users', '/users/new', None),
+            ('/foo.xml?$', '/users/new', None),
+            (r'/foo\x6d$', '/foom', None),
         ]
         for pattern, path, expected in cases:
             with self.subTest(pattern=pattern):
@@ -449,6 +473,21 @@ add_role('real', 'Real', ['edit'=>true]);
                 self.assertIn(expected, leaves)
                 if framework == 'fastapi':
                     self.assertIn(('unknown', 'Security dependency enforcement'), leaves)
+
+    def test_django_entry_evidence_separates_registration_and_handler_lines(self):
+        build = self.build('django', {'views.py': 'def handler(): pass\n', 'urls.py': 'urlpatterns = []\n'},
+                           attrs=['roles_required("Editor")'],
+                           route={'path': '^graphql/$', 'file': 'urls.py', 'line': 18})
+        build.entries[0][9] = 18
+        build.m.F[0][2] = 1
+        result = collect(build)
+        evidence = result['entry_evidence']['0']
+        self.assertEqual([(item['path'], item['line']) for item in evidence], [('urls.py', 18), ('views.py', 1)])
+        editor = next(role for role in result['roles'] if role['label'] == 'Editor')
+        self.assertIn({'path': 'views.py', 'line': 1,
+                       'detail': 'Role required by an entry or policy; assignment is not known'}, editor['evidence'])
+        build.routes[0]['file'] = 'excluded.py'
+        self.assertEqual(collect(build)['entry_evidence']['0'][0]['line'], 1)
 
     def test_drf_allow_any_does_not_cancel_other_permission_classes(self):
         build = self.build('django', {'views.py': ''}, attrs=['permission_classes([AllowAny, IsAdminUser])'])
