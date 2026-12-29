@@ -1,5 +1,6 @@
 """Assemble scoped roles, enforced conditions and individual graph edges for offline searches."""
 import json
+import math
 
 from . import profile as PR
 
@@ -54,7 +55,7 @@ def validate_expression(expr, depth=0):
         result = {'op': op, 'value': value}
         if 'equals' in expr:
             expected = expr['equals']
-            if not isinstance(expected, (str, bool, int, float, type(None))):
+            if not isinstance(expected, (str, bool, int, float, type(None))) or not _finite(expected):
                 raise ValueError('authorization equals must be a scalar value')
             result['equals'] = expected
         if op == 'unknown':
@@ -85,14 +86,18 @@ def _strings(row, key):
     return list(dict.fromkeys(values))
 
 
+def _finite(value):
+    return not isinstance(value, float) or math.isfinite(value)
+
+
 def _facts(row, key):
     values = row.get(key, {})
     if not isinstance(values, dict) or len(values) > 1000:
         raise ValueError('role ' + key + ' must be an object of simple facts')
     for name, value in values.items():
-        if not isinstance(name, str) or len(name) > 1000 or not isinstance(value, (str, bool, int, float, list, type(None))):
+        if not isinstance(name, str) or len(name) > 1000 or not isinstance(value, (str, bool, int, float, list, type(None))) or not _finite(value):
             raise ValueError('invalid role ' + key + ' fact')
-        if isinstance(value, list) and (len(value) > 100 or any(not isinstance(v, (str, bool, int, float, type(None))) for v in value)):
+        if isinstance(value, list) and (len(value) > 100 or any(not isinstance(v, (str, bool, int, float, type(None))) or not _finite(v) for v in value)):
             raise ValueError('invalid role ' + key + ' fact list')
     return values
 
@@ -126,8 +131,11 @@ def load_snapshot(path, scopes):
         raw = stream.read(MAX_SNAPSHOT_BYTES + 1)
     if len(raw) > MAX_SNAPSHOT_BYTES:
         raise ValueError('role snapshot exceeds 4 MiB')
-    doc = json.loads(raw)
-    if not isinstance(doc, dict) or set(doc) - {'version', 'roles'} or doc.get('version') != 1:
+    def reject_constant(value):
+        raise ValueError('role snapshot contains non-finite number: ' + value)
+
+    doc = json.loads(raw, parse_constant=reject_constant)
+    if not isinstance(doc, dict) or set(doc) - {'version', 'roles'} or type(doc.get('version')) is not int or doc['version'] != 1:
         raise ValueError('role snapshot requires {"version":1,"roles":[...]}')
     rows = doc.get('roles')
     if not isinstance(rows, list) or len(rows) > MAX_ROLES:
@@ -188,6 +196,8 @@ def build(B, guessed_includes):
     B.auth_guards = guards
     extracted = role_adapters.collect(B)
     regions = guards.get('regions', {})
+    guard_coverage = guards.get('guard_coverage')
+    guard_unknown = unknown(guard_coverage['reason']) if guard_coverage else None
     limits = list(extracted.get('limitations', [])) + list(guards.get('limitations', []))
     entries = []
     for index, row in enumerate(B.entries):
@@ -211,6 +221,9 @@ def build(B, guessed_includes):
     if B.opts.get('roles'):
         # A supplied snapshot replaces the same identity; defaults must not add stale grants.
         roles.update((role['id'], role) for role in load_snapshot(B.opts['roles'], scopes))
+    if guard_unknown:
+        for entry in entries:
+            entry['requirement'] = all_of(entry['requirement'], guard_unknown)
     if len(roles) > MAX_ROLES:
         limits.append('Role catalogue exceeded 10,000 entries; results are incomplete.')
         roles = dict(list(roles.items())[:MAX_ROLES])
@@ -229,6 +242,8 @@ def build(B, guessed_includes):
         seen.add(key)
         active = [r for r in regions.get(str(source), []) if r['start'] <= line <= r['end']]
         rule = all_of(*(r['condition'] for r in active))
+        if guard_unknown:
+            rule = all_of(rule, guard_unknown)
         evidence = [item for r in active for item in r.get('evidence', [])]
         if kind not in ('call', 'include'):
             rule = all_of(rule, unknown('Runtime target or invocation is uncertain (' + kind + ')'))
@@ -254,6 +269,9 @@ def build(B, guessed_includes):
     for sid, (fid, line, category, name, _extra) in enumerate(B.fl.SINKS):
         targets.append({'fid': fid, 'line': line, 'category': category, 'name': name, 'sink': sid})
     limits.append('Role paths are static candidates under the selected role facts. Missing paths do not prove inaccessibility; call reachability does not prove control of sink arguments.')
-    return {'version': 1, 'roles': list(roles.values()), 'entries': entries, 'edges': edges,
-            'regions': regions, 'targets': targets, 'coverage': extracted.get('coverage', []),
-            'limitations': list(dict.fromkeys(limits))}
+    result = {'version': 1, 'roles': list(roles.values()), 'entries': entries, 'edges': edges,
+              'regions': regions, 'targets': targets, 'coverage': extracted.get('coverage', []),
+              'limitations': list(dict.fromkeys(limits))}
+    if guard_coverage:
+        result['guardCoverage'] = guard_coverage
+    return result

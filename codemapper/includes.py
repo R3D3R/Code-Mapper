@@ -14,6 +14,19 @@ WILD = None  # Unknown fragment of a path expression; never treated as literal t
 MAX_PATHS = 32  # Keep branch expansion bounded and retain an unknown path if it overflows.
 
 
+class PhysicalPath(str):
+    """An absolute filesystem path supplied literally in PHP source."""
+
+
+class RootPath(str):
+    """A configured application root, including its empty root-relative form."""
+
+
+def _is_physical(pieces):
+    first = next((piece for piece in pieces if piece or isinstance(piece, RootPath)), None)
+    return isinstance(first, PhysicalPath)
+
+
 def unquoted(e):
     """Yield character positions outside PHP string literals."""
     q, i = None, 0
@@ -120,11 +133,11 @@ def choice_arms(e):
 def bounded_paths(paths):
     out, seen = [], set()
     for path in paths:
-        key = tuple(path)
+        key = tuple((piece, type(piece)) for piece in path)
         if key in seen:
             continue
         if len(out) >= MAX_PATHS:
-            return out if (WILD,) in seen else out[:-1] + [[WILD]]
+            return out if any(q == [WILD] for q in out) else out[:-1] + [[WILD]]
         seen.add(key)
         out.append(path)
     return out
@@ -164,9 +177,10 @@ def interpolated(e, variables):
 
 class Evaluator:
     def __init__(self, consts, variables, functions):
-        self.consts = dict(consts)       # NAME -> path text ('' = root)
-        self.vars = dict(variables)      # $name -> path text
-        self.funcs = dict(functions)     # name -> 'arg' | 'dir_of_arg' | literal text
+        self.consts = {k: RootPath(v) if v == '' else v for k, v in consts.items()}  # NAME -> path text.
+        self.physical_consts = set()
+        self.vars = {k: RootPath(v) if v == '' else v for k, v in variables.items()}
+        self.funcs = {k: RootPath(v) if v == '' else v for k, v in functions.items()}
 
     def pieces(self, e, here, file_rel, depth=0):
         """List of literal strings and WILD for the expression e evaluated in directory `here` (root-relative)."""
@@ -191,9 +205,13 @@ class Evaluator:
         if not e:
             return [[]]
         if len(e) >= 2 and e[0] == "'" and e[-1] == "'":
-            return [[re.sub(r"\\([\\'])", r'\1', e[1:-1])]]
+            value = re.sub(r"\\([\\'])", r'\1', e[1:-1])
+            return [[PhysicalPath(value) if value.startswith('/') else value]]
         if len(e) >= 2 and e[0] == '"' and e[-1] == '"':
-            return [interpolated(e[1:-1], self.vars)]
+            pieces = interpolated(e[1:-1], self.vars)
+            if e[1:2] not in ('$', '{') and pieces and pieces[0] is not WILD and pieces[0].startswith('/'):
+                pieces[0] = PhysicalPath(pieces[0])
+            return [pieces]
         if e in ('__DIR__',):
             return [['/' + here if here else '/']]
         if e == '__FILE__':
@@ -217,60 +235,156 @@ class Evaluator:
                     p = ''.join(inner)
                     for _ in range(n):
                         p = posixpath.dirname(p.rstrip('/')) or '/'
-                    out.append([p])
+                    out.append([PhysicalPath(p) if _is_physical(inner) else RootPath(p) if inner and isinstance(inner[0], RootPath) else p])
                 return bounded_paths(out)
             if fn in ('realpath', 'rtrim', 'ltrim', 'trim', 'str_replace') and args:
                 inners = self.alternatives(args[0] if fn != 'str_replace' else args[-1], here, file_rel, depth + 1)
                 if fn in ('rtrim', 'trim'):
                     for inner in inners:
                         if inner and inner[-1] is not WILD:
-                            inner[-1] = inner[-1].rstrip('/\\')
+                            value = inner[-1].rstrip('/\\')
+                            inner[-1] = type(inner[-1])(value) if isinstance(inner[-1], (PhysicalPath, RootPath)) else value
                 return inners
             if fn in self.funcs:
                 how = self.funcs[fn]
                 if how in ('arg', 'dir_of_arg', 'trailing') and args:
                     inners = self.alternatives(args[0], here, file_rel, depth + 1)
                     if how == 'dir_of_arg':
-                        return bounded_paths([WILD] if WILD in p else [posixpath.dirname(''.join(p)) + '/'] for p in inners)
+                        return bounded_paths([WILD] if WILD in p else [
+                            PhysicalPath(posixpath.dirname(''.join(p)) + '/') if _is_physical(p)
+                            else posixpath.dirname(''.join(p)) + '/'] for p in inners)
                     if how == 'trailing' or fn == 'trailingslashit':
                         return [p + ['/'] for p in inners]
                     return inners
                 return [[how]] if how is not None else [[WILD]]
             return [[WILD]]
-        if re.fullmatch(r'[A-Z_][A-Z0-9_]*', e):
-            return [[self.consts[e]]] if e in self.consts else [[WILD]]
+        if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', e):
+            return [[PhysicalPath(self.consts[e]) if e in self.physical_consts else self.consts[e]]] if e in self.consts else [[WILD]]
         if re.fullmatch(r'\$\w+', e):
             return [[self.vars[e]]] if e in self.vars else [[WILD]]
         return [[WILD]]
 
 
+def _php_code_views(src):
+    """Keep offsets while hiding comments and strings from define-call discovery."""
+    code = list(src)
+    without_comments = list(src)
+    in_php = '<?' not in src
+    i = 0
+
+    def hide(start, end, comments=False):
+        for pos in range(start, end):
+            if src[pos] not in '\r\n':
+                code[pos] = ' '
+                if comments:
+                    without_comments[pos] = ' '
+
+    while i < len(src):
+        if not in_php:
+            end = src.find('<?', i)
+            if end < 0:
+                hide(i, len(src), True)
+                break
+            hide(i, end, True)
+            tag = re.match(r'<\?(?:php\b|=)?', src[end:], re.I)
+            i = end + len(tag.group(0))
+            hide(end, i, True)
+            in_php = True
+            continue
+        if src.startswith('?>', i):
+            hide(i, i + 2, True)
+            i += 2
+            in_php = False
+            continue
+        if src.startswith('//', i) or (src[i] == '#' and src[i:i + 2] != '#['):
+            end = src.find('\n', i)
+            end = len(src) if end < 0 else end
+            php_close = src.find('?>', i, end)
+            if php_close >= 0:
+                end = php_close
+            hide(i, end, True)
+            i = end
+            continue
+        if src.startswith('/*', i):
+            end = src.find('*/', i + 2)
+            end = len(src) if end < 0 else end + 2
+            hide(i, end, True)
+            i = end
+            continue
+        heredoc = re.match(r"<<<[ \t]*(?:['\"]([A-Za-z_]\w*)['\"]|([A-Za-z_]\w*))", src[i:]) if src.startswith('<<<', i) else None
+        if heredoc:
+            label = heredoc.group(1) or heredoc.group(2)
+            close = re.search(r'^[ \t]*' + re.escape(label) + r'(?=\W|$)', src[i + heredoc.end():], re.M)
+            end = i + heredoc.end() + close.end() if close else len(src)
+            hide(i, end)
+            i = end
+            continue
+        if src[i] in "'\"`":
+            quote, end = src[i], i + 1
+            while end < len(src):
+                if src[end] == '\\':
+                    end += 2
+                elif src[end] == quote:
+                    end += 1
+                    break
+                else:
+                    end += 1
+            hide(i, min(end, len(src)))
+            i = end
+            continue
+        i += 1
+    return ''.join(code), ''.join(without_comments)
+
+
 def collect_defines(read, php_files, evaluator, rounds=4):
-    """define( 'NAME', expr ) anywhere in the code, evaluated to a literal path where possible."""
+    """Learn path constants from PHP define calls and unnamespaced top-level const declarations."""
     raw = []
-    rx = re.compile(r"\bdefine\s*\(\s*['\"]([A-Za-z_]\w*)['\"]\s*,")
+    rx = re.compile(r"\bdefine\s*\(", re.I)
+    define_word = re.compile(r"\bdefine\b", re.I)
+    const_word = re.compile(r"\bconst\b", re.I)
+    const_rx = re.compile(r"\bconst\s+([A-Za-z_]\w*)\s*=", re.I)
     for rel in php_files:
         src = read(rel)
-        if 'define' not in src:
+        if not (define_word.search(src) or const_word.search(src)):
             continue
-        for m in rx.finditer(src):
+        code, without_comments = _php_code_views(src)
+        for m in rx.finditer(code):
+            previous = m.start() - 1
+            while previous >= 0 and code[previous].isspace():
+                previous -= 1
+            if code[previous - 1:previous + 1] in ('::', '->'):
+                continue
+            name = re.match(r"\s*(['\"])([A-Za-z_]\w*)\1\s*,", without_comments[m.end():])
+            if not name:
+                continue
             # value: up to the matching ')' of define(
-            depth, j, q = 1, m.end(), None
-            while j < len(src) and depth:
-                ch = src[j]
-                if q:
-                    if ch == '\\':
-                        j += 1
-                    elif ch == q:
-                        q = None
-                elif ch in '\'"':
-                    q = ch
-                elif ch == '(':
+            depth, j = 1, m.end() + name.end()
+            while j < len(code) and depth:
+                ch = code[j]
+                if ch == '(':
                     depth += 1
                 elif ch == ')':
                     depth -= 1
                 j += 1
-            val = split_top(src[m.end():j - 1], ',')[0]
-            raw.append((m.group(1), val, posixpath.dirname(rel), rel))
+            if depth:
+                continue
+            val = split_top(without_comments[m.end() + name.end():j - 1], ',')[0]
+            raw.append((name.group(2), val, posixpath.dirname(rel), rel))
+        # A namespace declaration changes the meaning of bare const names; keep those unresolved.
+        if re.search(r'\bnamespace(?:\s+[A-Za-z_]|\s*\{)', code, re.I):
+            continue
+        depth, cursor = 0, 0
+        for m in const_rx.finditer(code):
+            for ch in code[cursor:m.start()]:
+                depth += (ch == '{') - (ch == '}')
+            cursor = m.start()
+            if depth != 0:
+                continue
+            end = code.find(';', m.end())
+            if end < 0:
+                continue
+            value = split_top(without_comments[m.end():end], ',')[0]
+            raw.append((m.group(1), value, posixpath.dirname(rel), rel))
     found = {}
     for _ in range(rounds):
         changed = False
@@ -283,23 +397,26 @@ def collect_defines(read, php_files, evaluator, rounds=4):
             if p and WILD not in p:
                 v = ''.join(p)
                 if '/' in v or v == '':
-                    found.setdefault(name, set()).add(v)
+                    found.setdefault(name, set()).add((v, _is_physical(p)))
         for name, vals in found.items():
             # Learn a new constant only when all discovered definitions agree.
             if name not in evaluator.consts and len(vals) == 1:
-                evaluator.consts[name] = next(iter(vals))
+                value, physical = next(iter(vals))
+                evaluator.consts[name] = value
+                if physical:
+                    evaluator.physical_consts.add(name)
                 changed = True
         if not changed:
             break
     return {k: evaluator.consts[k] for k in found if k in evaluator.consts}
 
 
-def resolve(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs=(), aliases=None, lang='php'):
+def resolve(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs=(), aliases=None, lang='php', source_root=None):
     """(target file index or -1, guessed flag) for an include expression in file owner_rel."""
-    return resolve_all(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs, aliases, lang)[0]
+    return resolve_all(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs, aliases, lang, source_root)[0]
 
 
-def resolve_all(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs=(), aliases=None, lang='php'):
+def resolve_all(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs=(), aliases=None, lang='php', source_root=None):
     """All bounded candidate targets, retaining an unresolved row for unknown alternatives."""
     here = posixpath.dirname(owner_rel)
     if lang != 'php':
@@ -311,7 +428,7 @@ def resolve_all(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs=(), a
     paths = evaluator.alternatives(expr, here, owner_rel)
     targets = {}
     for p in paths:
-        for target, guessed in _resolve_parts(p, owner_rel, fidx, php_paths, fallback_dirs, aliases):
+        for target, guessed in _resolve_parts(p, owner_rel, fidx, php_paths, fallback_dirs, aliases, source_root):
             guess = int(bool(guessed or len(paths) > 1)) if target >= 0 else 0
             targets[target] = max(targets.get(target, 0), guess)
             if len(targets) > MAX_PATHS:
@@ -320,13 +437,21 @@ def resolve_all(expr, owner_rel, evaluator, fidx, php_paths, fallback_dirs=(), a
     return list(targets.items()) or [(-1, 0)]
 
 
-def _resolve_parts(p, owner_rel, fidx, php_paths, fallback_dirs, aliases):
+def _resolve_parts(p, owner_rel, fidx, php_paths, fallback_dirs, aliases, source_root):
     here = posixpath.dirname(owner_rel)
     if not p:
         return [(-1, 0)]
     if WILD not in p:
         path = ''.join(p)
-        rooted = path.startswith('/')
+        physical = bool(source_root and _is_physical(p))
+        if physical:
+            root = os.path.abspath(source_root)
+            absolute = os.path.abspath(path)
+            if os.path.commonpath((root, absolute)) != root:
+                return [(-1, 0)]
+            path = os.path.relpath(absolute, root).replace(os.sep, '/')
+            return [(fidx[path], 0)] if path in fidx else [(-1, 0)]
+        rooted = physical or path.startswith('/')
         path = posixpath.normpath(path).lstrip('/') if path else path
         if aliases and path in aliases and path not in fidx:
             path = aliases[path]

@@ -48,6 +48,15 @@ test('multiple same-scope roles and context facts combine', () => {
   assert.equal(A.evaluate({op:'context',value:'owns_item'},p,{owns_item:true}),'allowed');
   assert.equal(A.evaluate({op:'context',value:'owns_item'},p,{owns_item:false}),'denied');
 });
+test('identical array and object facts stay known when roles combine', () => {
+  const first = role('first',[],{claims:{departments:['IT','Operations']},context:{resource:{owner:'alice',tags:['a']}}});
+  const second = role('second',[],{claims:{departments:['IT','Operations']},context:{resource:{tags:['a'],owner:'alice'}}});
+  const p = A.principal([first,second]);
+  assert.equal(A.evaluate({op:'claim',value:'departments',equals:'IT'},p),'allowed');
+  assert.deepEqual(p.context.resource,{owner:'alice',tags:['a']});
+  const conflicting = A.principal([first,role('third',[],{claims:{departments:['HR']}})]);
+  assert.equal(A.evaluate({op:'claim',value:'departments',equals:'IT'},conflicting),'unknown');
+});
 test('scope and authentication identities cannot be combined incorrectly', () => {
   assert.throws(() => A.principal([role('one'),role('two',[],{scope:'other:'})]), /scope/);
   assert.throws(() => A.principal([role('one'),role('guest',[],{authenticated:false})]), /Anonymous/);
@@ -74,6 +83,16 @@ test('separate entry registrations keep public and restricted handlers distinct'
   const backwards = A.backward(data,1,['guest']);
   assert.equal(backwards.paths.find(r => r.entry === 'public').status,'allowed');
   assert.equal(backwards.paths.find(r => r.entry === 'private').status,'denied');
+});
+test('unrelated denied entries cannot consume a target search result limit', () => {
+  const data = graph({roles:[role('guest',[],{authenticated:false})],
+    entries:[entry('denied',0,authn),entry('public',1)],edges:[edge(1,2)]});
+  const found = A.forward(data,['guest'],{target:2,maxPaths:1});
+  assert.equal(found.paths.length,1);
+  assert.equal(found.paths[0].entry,'public');
+  assert.equal(found.paths[0].fid,2);
+  assert.equal(found.paths[0].status,'allowed');
+  assert.equal(found.truncated,false);
 });
 test('a denied shortest path does not suppress a longer permitted path', () => {
   const data = graph({edges:[edge(0,2,perm('admin')),edge(0,1),edge(1,2)]});
@@ -247,12 +266,14 @@ test('runtime assumptions, parser gaps, scan limits and evidence shortening stay
     'Authorization analysis limit in src/deep.php:12',
     'Role catalogue exceeded 10,000 entries; results are incomplete.',
     'Authorization graph edge limit reached; paths are incomplete.',
+    'Authorization guard analysis skipped: 120001 function and file bodies exceed the 120000-body budget.',
     'Authorization evidence abbreviated in app/handler.php:42; access conditions are retained.',
     'Role paths are static candidates under the selected role facts. Missing paths do not prove inaccessibility; call reachability does not prove control of sink arguments.',
   ];
   const grouped = A.noticeGroups(messages);
-  assert.deepEqual(Object.fromEntries(grouped.map(c => [c.id,c.count])),{runtime:2,gaps:3,limits:6,evidence:1,interpretation:1});
+  assert.deepEqual(Object.fromEntries(grouped.map(c => [c.id,c.count])),{runtime:2,gaps:3,limits:7,evidence:1,interpretation:1});
   assert.equal(grouped.find(c => c.id === 'limits').groups.find(g => g.label === 'Authorization analysis limit reached').items[0].line,12);
+  assert.equal(grouped.find(c => c.id === 'limits').groups.find(g => g.label.startsWith('Authorization guard analysis skipped:')).items[0].line,null);
   assert.equal(grouped.find(c => c.id === 'gaps').groups[0].items[0].path,'config/security.yml');
   assert.deepEqual(A.noticeGroups([]),[]);
 });

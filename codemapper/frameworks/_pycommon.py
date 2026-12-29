@@ -113,7 +113,7 @@ def joinp(a, b):
     return (a.rstrip('/') + '/' + b.lstrip('/')) if b else a
 
 
-def decorator_routes(B, framework_label, prefix_map, verbs_default='GET'):
+def decorator_routes(B, framework_label, prefix_map, verbs_default='GET', active_functions=None):
     """Decorator routes; scoped prefix keys are (file index, receiver expression)."""
     m = B.m
     p = B.profiles.get('py') or {}
@@ -121,6 +121,9 @@ def decorator_routes(B, framework_label, prefix_map, verbs_default='GET'):
     n = 0
     for fid, decs in enumerate(m.ATTRS):
         if not decs or not function_in_scope(B, fid):
+            continue
+        fi = m.F[fid][1]
+        if active_functions is not None and fi in active_functions and m.F[fid][2] not in active_functions[fi]:
             continue
         rel = B.files[m.F[fid][1]][0]
         local = B.local_path(rel, 'py')
@@ -134,6 +137,8 @@ def decorator_routes(B, framework_label, prefix_map, verbs_default='GET'):
             meths = re.findall(r"['\"](\w+)['\"]", (re.search(r'methods\s*=\s*[\[(]([^\])]*)', rest) or [None, ''])[1]) if verb in ('route', 'api_route') else [verb.upper()]
             meths = ', '.join(x.upper() for x in meths) or verbs_default
             prefix = prefix_map.get((m.F[fid][1], var), prefix_map.get(var.split('.')[-1], ''))
+            if prefix is False:
+                continue
             attrs = [x for x in decs if x is d or not RX_DEC_ROUTE.match(x.strip())]
             lvl, gate = access_level(B, attrs, rest)
             full = joinp(prefix, path)

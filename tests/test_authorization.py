@@ -61,6 +61,29 @@ public class ExampleController : BaseAdminController {
         self.assertTrue(any(op == 'unknown' and 'CheckPermission' in value for op, value in custom))
         self.assertIn(('authenticated', None), atoms(entries['Standard']['requirement']))
 
+    def test_scanned_aspnet_policy_selection_keeps_claim_restrictions_unknown(self):
+        self.write('App.csproj', '<Project Sdk="Microsoft.NET.Sdk.Web"/>')
+        self.write('Program.cs', '''builder.Services.AddAuthorization(options => {
+    options.DefaultPolicy = new AuthorizationPolicyBuilder().RequireClaim("team", "staff").Build();
+    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireClaim("region", "west").Build();
+    options.AddPolicy("Writer", policy => policy.RequireRole("Editor"));
+});
+app.MapGet("/bare", () => "ok").RequireAuthorization();
+app.MapGet("/fallback", () => "ok");
+app.MapGet("/anonymous", () => "ok").AllowAnonymous();
+app.MapGet("/named", () => "ok").RequireAuthorization("Writer");
+''')
+        data = self.scan()
+        entries = {row['label']: row for row in data['auth']['entries'] if row['label'] in
+                   ('/bare', '/fallback', '/anonymous', '/named')}
+        self.assertEqual(len(entries), 4)
+        self.assertIn(('unknown', 'ASP.NET custom DefaultPolicy'), atoms(entries['/bare']['requirement']))
+        self.assertIn(('unknown', 'ASP.NET custom FallbackPolicy or global authorization policy'),
+                      atoms(entries['/fallback']['requirement']))
+        self.assertEqual(entries['/anonymous']['requirement'], {'op': 'true'})
+        self.assertIn(('role', 'Editor'), atoms(entries['/named']['requirement']))
+        self.assertNotIn(('unknown', 'ASP.NET custom DefaultPolicy'), atoms(entries['/named']['requirement']))
+
     def test_individual_plain_and_method_call_sites_survive_linking(self):
         self.write('app.py', '''def target():
     return 1
@@ -105,6 +128,9 @@ def caller(unknown):
         self.assertEqual(rows[0]['source'], 'snapshot')
         self.assertEqual(rows[0]['id'], 'wordpress::Editor')
         self.assertNotIn(str(snapshot), str(rows))
+        snapshot.write_text(json.dumps({'version': True, 'roles': [good]}))
+        with self.assertRaisesRegex(ValueError, 'version'):
+            AUTH.load_snapshot(str(snapshot), {'wordpress:'})
         for change in ({'scope': 'other:'}, {'authenticated': 'yes'}, {'complete': 'false'},
                        {'permissions': 'edit_posts'}, {'password': 'should-not-be-embedded'}):
             with self.subTest(change=change):
@@ -121,6 +147,22 @@ def caller(unknown):
         with mock.patch.object(AUTH, 'MAX_SNAPSHOT_BYTES', 8):
             with self.assertRaisesRegex(ValueError, 'exceeds'):
                 AUTH.load_snapshot(str(snapshot), {'php:'})
+
+    def test_nonfinite_role_facts_and_requirement_values_are_rejected(self):
+        snapshot = self.base / 'roles.json'
+        for token in ('NaN', 'Infinity', '-Infinity'):
+            with self.subTest(token=token):
+                snapshot.write_text('{"version":1,"roles":[{"scope":"php:","label":"Reader",'
+                                    '"context":{"quota":' + token + '}}]}')
+                with self.assertRaisesRegex(ValueError, 'non-finite'):
+                    AUTH.load_snapshot(str(snapshot), {'php:'})
+        for key in ('claims', 'context'):
+            with self.subTest(key=key):
+                row = {'scope': 'php:', 'label': 'Reader', key: {'quota': [float('nan')]}}
+                with self.assertRaisesRegex(ValueError, 'fact list'):
+                    AUTH.imported_role(row, {'php:'}, source='profile')
+        with self.assertRaisesRegex(ValueError, 'scalar value'):
+            AUTH.validate_expression({'op': 'claim', 'value': 'quota', 'equals': float('inf')})
 
     def test_expression_validation_preserves_boolean_structure(self):
         expr = {'op': 'all', 'args': [{'op': 'authenticated'}, {'op': 'any', 'args': [

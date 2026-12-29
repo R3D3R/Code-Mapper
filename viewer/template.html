@@ -659,6 +659,7 @@ let _dupKey;
 function fnKey(id){ const base = i => (isTop(i) ? '(top)' : fnName(i).replace(/\(\)$/, '')) + '@' + FILES[F[i][1]][0];
   if (!_dupKey){ _dupKey = new Map(); F.forEach((_, i) => { const b = base(i); _dupKey.set(b, (_dupKey.get(b) || 0) + 1); }); }
   const b = base(id); return _dupKey.get(b) > 1 ? b + ':' + F[id][2] + ((D.cTu || {})[id] ? '@tu=' + JSON.stringify(D.cTu[id]) : '') : b; }
+const pathKey = key => encodeURIComponent(key).replace(/~/g, '%7E');
 let _keyIdx;
 function byKey(k){ if (!_keyIdx) _keyIdx = new Map(F.map((_, i) => [fnKey(i), i])); return _keyIdx.get(k); }
 function openLink(hash){
@@ -669,30 +670,96 @@ function openLink(hash){
   if (p.has('route')){ const ri = D.routes.findIndex((_, i) => routeKey(i) === p.get('route')); if (ri >= 0) openRoute(ri); return true; }
   if (p.has('flow')){ const i = +p.get('flow'); if (D.flows[i]) openFlow(i); return true; }
   if (p.has('include')){ const i = +p.get('include'); if (D.includes[i]) openInclude(i); return true; }
-  if (p.has('path')){ const [a, b] = p.get('path').split('~'); CONN.from = byKey(a) ?? null; CONN.to = byKey(b) ?? null; go('conn'); return true; }
+  if (p.has('path')){ const [a, b] = (kv.find(([key]) => key === 'path')[1] || '').split('~').map(decodeURIComponent);
+    CONN.from = byKey(a) ?? null; CONN.to = byKey(b) ?? null; CONN.replayPath = true; go('conn'); setLink('path=' + pathKey(a) + '~' + pathKey(b)); return true; }
   return false; }
 const csvq = v => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
-const csv = rows => rows.map(r => r.map(csvq).join(',')).join('\n') + '\n';
-function download(name, text, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: type || 'text/plain'})); a.download = name; document.body.append(a); a.click(); a.remove(); }
-function graphEdges(){ const E = [];
-  F.forEach((_, u) => { [['C', 'call'], ['Q', 'probable'], ['O', 'override'], ['R', 'callback'], ['I', 'include'], ['X', 'dispatch']].forEach(([k, kind]) => pairs(D[k][u]).forEach(([v, l]) => E.push([u, v, kind, l])));
-    pairs(D.IG[u]).forEach(([v, l]) => E.push([u, v, 'include (guessed)', l]));
-    (FIRESOF().get(u) || []).forEach(([hi, l]) => hookListeners(hi).forEach(x => { if (x[2] >= 0) E.push([u, x[2], 'hook:' + HK[hi][0], l]); })); });
-  return E; }
+const EXPORT_CHUNK = 64 * 1024;
+function* chunks(parts){
+  let batch = [], size = 0;
+  for (const value of parts){
+    let part = String(value);
+    while (part.length){
+      let take = Math.min(part.length, EXPORT_CHUNK - size);
+      // Blob encodes each chunk separately, so keep UTF-16 surrogate pairs together.
+      if (take < part.length && take && /[\uD800-\uDBFF]/.test(part[take - 1]) && /[\uDC00-\uDFFF]/.test(part[take])) take--;
+      if (!take){ yield batch.join(''); batch = []; size = 0; continue; }
+      batch.push(part.slice(0, take));
+      part = part.slice(take);
+      size += take;
+      if (size === EXPORT_CHUNK){ yield batch.join(''); batch = []; size = 0; }
+    }
+  }
+  if (size) yield batch.join('');
+}
+function* csvRows(rows){ for (const row of rows) yield row.map(csvq).join(',') + '\n'; }
+function download(name, content, type){
+  const parts = typeof content === 'string' ? [content] : [...content];
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob(parts, {type: type || 'text/plain'}));
+  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  if (URL.revokeObjectURL) setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function* graphEdges(){
+  const kinds = [['C', 'call'], ['Q', 'probable'], ['O', 'override'], ['R', 'callback'], ['I', 'include'], ['X', 'dispatch']];
+  for (let u = 0; u < F.length; u++){
+    for (const [key, kind] of kinds){
+      const row = D[key][u];
+      for (let i = 0; i < row.length; i += 2) yield [u, row[i], kind, row[i + 1]];
+    }
+    const guessed = D.IG[u];
+    for (let i = 0; i < guessed.length; i += 2) yield [u, guessed[i], 'include (guessed)', guessed[i + 1]];
+    for (const [hi, line] of FIRESOF().get(u) || []){
+      for (const group of [hi, ...HK[hi][4]]){
+        for (const listener of HK[group][3]) if (listener[1] >= 0)
+          yield [u, listener[1], 'hook:' + HK[hi][0], line];
+      }
+    }
+  }
+}
 function nodeRow(i){ const f = F[i]; return [i, fnName(i), isTop(i) ? 'top-level' : f[4] >= 0 ? 'method' : 'function', f[4] >= 0 ? CL[f[4]][1] : '', FILES[f[1]][0], f[2], f[3], FILES[f[1]][1], (ROLES().get(i) || []).join(' | '), f[6], ((D.cTu || {})[i] || []).join(' | ')]; }
 const NODE_COLS = ['id', 'name', 'kind', 'class', 'file', 'line', 'end', 'subsystem', 'entry_registrations', 'since', 'translation_units'];
+function* nodeRows(){ yield NODE_COLS; for (let i = 0; i < F.length; i++) yield nodeRow(i); }
+function* edgeRows(){ yield ['source', 'target', 'kind', 'line']; yield* graphEdges(); }
+function* flowRows(){ yield ['source', 'read_in', 'sink_category', 'sink_call', 'sink_function', 'sink_file', 'sink_line', 'sanitisers', 'hops', 'override_guess', 'via_hook'];
+  for (const r of D.flows){ const s = SINK[r[2]]; yield [srcLabel(r[0]), fnName(r[1]), s[2], s[3], fnName(s[0]), FILES[F[s[0]][1]][0], s[1], SANS[r[3]].join(' '), r[7], r[8] & 1 ? 1 : 0, r[8] & 2 ? 1 : 0]; }
+}
+function* graphJson(){
+  const version = JSON.stringify(D.version);
+  yield '{' + (version === undefined ? '' : '"version":' + version + ',') + '"nodes":[';
+  for (let i = 0; i < F.length; i++){
+    const row = nodeRow(i), node = {};
+    for (let j = 0; j < NODE_COLS.length; j++) node[NODE_COLS[j]] = row[j];
+    yield (i ? ',' : '') + JSON.stringify(node);
+  }
+  yield '],"edges":[';
+  let first = true;
+  for (const [source, target, kind, line] of graphEdges()){
+    yield (first ? '' : ',') + JSON.stringify({source, target, kind, line});
+    first = false;
+  }
+  yield ']}';
+}
+function* graphMl(){
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const keys = NODE_COLS.slice(1).map(c => '<key id="' + c + '" for="node" attr.name="' + c + '" attr.type="string"/>').join('') + '<key id="kind_e" for="edge" attr.name="kind" attr.type="string"/><key id="line_e" for="edge" attr.name="line" attr.type="int"/>';
+  yield '<?xml version="1.0" encoding="UTF-8"?><graphml xmlns="http://graphml.graphdrawing.org/xmlns">' + keys + '<graph edgedefault="directed">';
+  for (let i = 0; i < F.length; i++){
+    const row = nodeRow(i);
+    let node = '<node id="n' + i + '">';
+    for (let j = 1; j < NODE_COLS.length; j++) node += '<data key="' + NODE_COLS[j] + '">' + esc(row[j]) + '</data>';
+    yield node + '</node>';
+  }
+  for (const [source, target, kind, line] of graphEdges())
+    yield '<edge source="n' + source + '" target="n' + target + '"><data key="kind_e">' + esc(kind) + '</data><data key="line_e">' + line + '</data></edge>';
+  yield '</graph></graphml>';
+}
 const EXPORTS = [
   ['roles.json', 'Role and permission profiles for a reviewed --roles snapshot', () => JSON.stringify({version:1, roles:(D.auth || {}).roles || []}, null, 2), 'application/json'],
-  ['nodes.csv', 'Functions, methods and file top-level code (one row each)', () => csv([NODE_COLS, ...F.map((_, i) => nodeRow(i))]), 'text/csv'],
-  ['edges.csv', 'Every edge: call, probable, override, callback, include, dispatch, hook', () => csv([['source', 'target', 'kind', 'line'], ...graphEdges()]), 'text/csv'],
-  ['flows.csv', 'Source → sink data flows', () => csv([['source', 'read_in', 'sink_category', 'sink_call', 'sink_function', 'sink_file', 'sink_line', 'sanitisers', 'hops', 'override_guess', 'via_hook'],
-    ...D.flows.map(r => { const s = SINK[r[2]]; return [srcLabel(r[0]), fnName(r[1]), s[2], s[3], fnName(s[0]), FILES[F[s[0]][1]][0], s[1], SANS[r[3]].join(' '), r[7], r[8] & 1 ? 1 : 0, r[8] & 2 ? 1 : 0]; })]), 'text/csv'],
-  ['graph.json', 'Nodes and edges as JSON', () => JSON.stringify({version: D.version, nodes: F.map((_, i) => Object.fromEntries(NODE_COLS.map((c, j) => [c, nodeRow(i)[j]]))), edges: graphEdges().map(([s, t, k, l]) => ({source: s, target: t, kind: k, line: l}))}), 'application/json'],
-  ['graph.graphml', 'GraphML for Gephi, yEd or Neo4j (apoc.import.graphml)', () => { const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-    const keys = NODE_COLS.slice(1).map(c => '<key id="' + c + '" for="node" attr.name="' + c + '" attr.type="string"/>').join('') + '<key id="kind_e" for="edge" attr.name="kind" attr.type="string"/><key id="line_e" for="edge" attr.name="line" attr.type="int"/>';
-    return '<?xml version="1.0" encoding="UTF-8"?><graphml xmlns="http://graphml.graphdrawing.org/xmlns">' + keys + '<graph edgedefault="directed">'
-      + F.map((_, i) => { const r = nodeRow(i); return '<node id="n' + i + '">' + NODE_COLS.slice(1).map((c, j) => '<data key="' + c + '">' + esc(r[j + 1]) + '</data>').join('') + '</node>'; }).join('')
-      + graphEdges().map(([s, t, k, l]) => '<edge source="n' + s + '" target="n' + t + '"><data key="kind_e">' + esc(k) + '</data><data key="line_e">' + l + '</data></edge>').join('') + '</graph></graphml>'; }, 'application/xml'],
+  ['nodes.csv', 'Functions, methods and file top-level code (one row each)', () => chunks(csvRows(nodeRows())), 'text/csv'],
+  ['edges.csv', 'Every edge: call, probable, override, callback, include, dispatch, hook', () => chunks(csvRows(edgeRows())), 'text/csv'],
+  ['flows.csv', 'Source → sink data flows', () => chunks(csvRows(flowRows())), 'text/csv'],
+  ['graph.json', 'Nodes and edges as JSON', () => chunks(graphJson()), 'application/json'],
+  ['graph.graphml', 'GraphML for Gephi, yEd or Neo4j (apoc.import.graphml)', () => chunks(graphMl()), 'application/xml'],
 ];
 
 const TABS = [['flows', 'Flowcharts'], ['entry', 'Entry points'], ['conn', 'Connections'], ['roles', 'Roles & paths'], ['inputs', 'Inputs, checks & sinks'], ['dflow', 'Data flows'], ['bugs', 'Bug classes'], ['hooks', D.hooksLabel || 'Hooks'], ['subs', 'Subsystems'], ['js', 'JavaScript'], ['search', 'Search'], ['acc', 'Accuracy & limits']]
@@ -745,14 +812,14 @@ R.entry = () => {
 // depth is the maximum weighted path cost, not a hop count.
 const CONN = {from: null, to: null, o: {hooks: true, probable: true, overrides: true, refs: true, includes: true, dispatch: true, ambiguous: false}, depth: 40};
 let FNINDEX = null;
-function fnIndex(){ if (!FNINDEX) FNINDEX = F.map((f, i) => [fnName(i).toLowerCase(), i]); return FNINDEX; }
+function fnIndex(){ if (!FNINDEX) FNINDEX = F.map((f, i) => [fnName(i).toLowerCase(), i, fnLoc(i).toLowerCase()]); return FNINDEX; }
 function picker(label, key){
   const out = h('div', {class:'picked'}), sugg = h('div');
   const set = () => out.replaceChildren(CONN[key] !== null ? h('span', null, fnLink(CONN[key]), ' ', h('span', {class:'meta'}, fnLoc(CONN[key]))) : h('span', {class:'empty'}, 'none selected'));
   const inp = h('input', {type:'search', placeholder:'Type a function, method or file name…', oninput: e => { const q = e.target.value.trim().toLowerCase();
     if (q.length < 2){ sugg.replaceChildren(); return; }
-    const r = fnIndex().filter(x => x[0].includes(q)).sort((a, b) => (a[0].startsWith(q) ? 0 : 1) - (b[0].startsWith(q) ? 0 : 1) || a[0].length - b[0].length).slice(0, 25);
-    sugg.replaceChildren(h('div', {class:'sugg'}, r.map(([n, i]) => h('button', {onclick: () => { CONN[key] = i; sugg.replaceChildren(); e.target.value = ''; set(); }}, fnName(i))))); }});
+    const r = fnIndex().filter(x => x[0].includes(q) || x[2].includes(q)).sort((a, b) => (a[0].startsWith(q) ? 0 : 1) - (b[0].startsWith(q) ? 0 : 1) || a[0].length - b[0].length).slice(0, 25);
+    sugg.replaceChildren(h('div', {class:'sugg'}, r.map(([n, i]) => h('button', {onclick: () => { CONN[key] = i; sugg.replaceChildren(); e.target.value = ''; set(); }}, fnName(i), ' ', h('span', {class:'meta'}, fnLoc(i)))))); }});
   set(); return h('div', {class:'box'}, h('b', null, label), out, inp, sugg);
 }
 R.conn = () => {
@@ -763,11 +830,17 @@ R.conn = () => {
   const dep = h('input', {type:'number', min:'1', max:'200', value: String(CONN.depth), onchange: e => { CONN.depth = Math.max(1, Math.min(200, +e.target.value || 40)); }, style:'width:70px'});
   opts.append(h('label', {title:'Each hop adds weight: direct call or include 1, probable call, callback or dispatcher 2, subclass override or hook 4, ambiguous method call 6. Best path = lowest total weight.'}, 'Max path weight', dep));
   const res = h('div');
+  const findPath = () => {
+    if (CONN.from === null || CONN.to === null){ res.replaceChildren(h('div', {class:'empty'}, 'Pick both a start and an end.')); return; }
+    const par = search(CONN.from, 'f', CONN.o, CONN.depth, CONN.to);
+    res.replaceChildren(h('h2', null, 'Best path' + (par.has(CONN.to) ? ' (weight ' + par.dist.get(CONN.to) + ')' : '')),
+      par.has(CONN.to) ? renderPath(pathTo(par, CONN.to).reverse().map((x, i, arr) => [x[0], i < arr.length - 1 ? arr[i + 1][1] : null]))
+        : h('div', {class:'empty'}, 'No path within weight ' + CONN.depth + ' with these options.'));
+    setLink('path=' + pathKey(fnKey(CONN.from)) + '~' + pathKey(fnKey(CONN.to)));
+  };
   main.append(opts, h('div', {class:'cols'}, picker('From (start)', 'from'), picker('To (end)', 'to')),
     h('div', {class:'toolbar'},
-      h('button', {class:'btn', onclick: () => { if (CONN.from === null || CONN.to === null){ res.replaceChildren(h('div', {class:'empty'}, 'Pick both a start and an end.')); return; }
-        const par = search(CONN.from, 'f', CONN.o, CONN.depth, CONN.to);
-        res.replaceChildren(h('h2', null, 'Best path' + (par.has(CONN.to) ? ' (weight ' + par.dist.get(CONN.to) + ')' : '')), par.has(CONN.to) ? renderPath(pathTo(par, CONN.to).reverse().map((x, i, arr) => [x[0], i < arr.length - 1 ? arr[i + 1][1] : null])) : h('div', {class:'empty'}, 'No path within weight ' + CONN.depth + ' with these options.')); }}, 'Find path start → end'),
+      h('button', {class:'btn', onclick: findPath}, 'Find path start → end'),
       h('button', {class:'btn', onclick: () => { if (CONN.to === null){ res.replaceChildren(h('div', {class:'empty'}, 'Pick an end function.')); return; }
         const par = search(CONN.to, 'r', CONN.o, CONN.depth); const roles = ROLES(); const hits = []; par.forEach((_, n) => { if (roles.has(n)) hits.push(n); });
         const paths = hits.map(n => pathTo(par, n)).sort((a, b) => par.dist.get(a[0][0]) - par.dist.get(b[0][0]));
@@ -786,6 +859,7 @@ R.conn = () => {
           h('div', {class:'meta'}, par.size + ' functions reachable; ' + rows.length + ' of them make security-relevant calls.'),
           filterTable(['Weight', 'Function', 'Calls', 'Checks inside'], rows, ([n, d]) => h('tr', null, h('td', null, d), h('td', null, fnLink(n)), h('td', null, [...new Set(D.K[n].map(k => k[0]))].map(c => h('span', {class:'cat', style:'margin:1px;display:inline-block'}, c))), h('td', null, D.G[n].length ? h('span', {class:'pill p-ok'}, D.G[n].length) : '')), 'Filter…', 500)); }}, 'Security-relevant calls reachable from start')),
     res);
+  if (CONN.replayPath){ CONN.replayPath = false; findPath(); }
 };
 
 /* ---------------- authorization-aware paths ---------------- */
@@ -983,14 +1057,57 @@ R.subs = () => {
 function openSub(n){ const fs = FILES.map((f, i) => [f, i]).filter(([f]) => f[1] === n).sort((a, b) => b[0][2] - a[0][2]);
   show(n, [h('div', {class:'meta'}, fs.length + ' files'), H5('Files (largest first)'), list(fs, ([f, i]) => h('div', {class:'row'}, h('span', {class:'ln'}, fmt(f[2])), fileLink(i)))], () => openSub(n)); }
 
+function markNamedRouteParams(route){
+  if (route.includes('\0')) return null;
+  let marked = '';
+  for (let i = 0; i < route.length;){
+    if (!route.startsWith('(?P<', i)){ marked += route[i++]; continue; }
+    const name = /^[A-Za-z_]\w*>/.exec(route.slice(i + 4));
+    if (!name) return null;
+    let j = i + 4 + name[0].length, depth = 1, inClass = false, escaped = false;
+    for (; j < route.length; j++){
+      const c = route[j];
+      if (escaped){ escaped = false; continue; }
+      if (c === '\\'){ escaped = true; continue; }
+      if (inClass){ if (c === ']') inClass = false; continue; }
+      if (c === '['){ inClass = true; continue; }
+      if (c === '(') depth++;
+      else if (c === ')' && --depth === 0) break;
+    }
+    if (depth !== 0) return null;
+    marked += '\0'; i = j + 1;
+  }
+  return marked;
+}
+function routeTokens(route){
+  if (!route.startsWith('/')) return null;
+  const marked = markNamedRouteParams(route.replace(/\$$/, ''));
+  if (marked === null) return null;
+  const parts = marked.split('/').filter(Boolean).map(part =>
+    part === '\0' || /^(?:\{[^}]+\}|<[^>]+>|:\w+)$/.test(part) ? null
+      : /[()[\]*+?\\|^$]/.test(part) ? undefined : part);
+  return parts.includes(undefined) ? null : parts;
+}
+function pathTokens(path){ return path.startsWith('/') ? path.replace(/[?#].*$/, '').split('/').filter(Boolean) : null; }
+function routeTokensMatch(expected, actual){
+  return !!expected && !!actual && expected.length <= actual.length && (!!expected.length || !actual.length)
+    && expected.every((part, i) => part === null ? !!actual[i] : part === actual[i]);
+}
+function safeRouteMatch(route, path){
+  // Token comparison cannot execute regex syntax found in project route names.
+  return routeTokensMatch(routeTokens(route), pathTokens(path));
+}
+
 R.js = () => {
   main.append(h('p', {class:'hint'}, 'Client-side code (non-minified files only). Sink sites are matched by pattern. Endpoint paths referenced from JavaScript are matched to the server route that handles them where possible.'));
   const rpaths = new Map(); EN.forEach(e => { const r = D.routes[e[11]]; const p = r && r.path; if (p && p.startsWith('/')){ if (!rpaths.has(p)) rpaths.set(p, []); rpaths.get(p).push(e); } });
-  const routeRx = [...rpaths.entries()].map(([p, es]) => { const src = '^' + p.replace(/[.+^$|\\]/g, m => m === '$' ? '' : '\\' + m).replace(/\(\?P<\w+>/g, '(').replace(/\{[^}]*\}|<[^>]*>|:\w+/g, '[^/]+'); try { return [new RegExp(src + '(?:[/?].*)?$'), p, es]; } catch (e) { return null; } }).filter(Boolean);
-  const match = p => { const s = p.replace(/\$\{[^}]*\}/g, 'X').replace(/[`'"].*$/, ''); const r = routeRx.find(([rx]) => rx.test(s) || rx.test(s.replace(/^\/(?:wp-json|api|index\.php)(?=\/)/, ''))); return r || null; };
+  const routes = [...rpaths.entries()].map(([p, es]) => [p, es, routeTokens(p)]);
+  const match = p => { const s = p.replace(/\$\{[^}]*\}/g, 'X').replace(/[`'"].*$/, '');
+    const direct = pathTokens(s), stripped = pathTokens(s.replace(/^\/(?:wp-json|api|index\.php)(?=\/)/, ''));
+    return routes.find(([, , tokens]) => routeTokensMatch(tokens, direct) || routeTokensMatch(tokens, stripped)) || null; };
   main.append(h('h2', null, 'Endpoint paths referenced from JavaScript (' + D.jsr.length + ')'));
-  main.append(filterTable(['Path in JS', 'Server route', 'Handlers', 'Location'], D.jsr, ([p, fi, l]) => { const r = match(p); return h('tr', null, h('td', null, h('code', null, p)), h('td', null, r ? h('code', null, r[1]) : h('span', {class:'meta'}, '—')),
-    h('td', null, r ? r[2].slice(0, 6).map(e => h('div', null, h('span', {class:'meta'}, (e[2] || '') + ' '), fnLink(e[3], e[3] >= 0 ? null : e[4]))) : ''), h('td', null, fileLink(fi, l))); }, 'Filter…', 600));
+  main.append(filterTable(['Path in JS', 'Server route', 'Handlers', 'Location'], D.jsr, ([p, fi, l]) => { const r = match(p); return h('tr', null, h('td', null, h('code', null, p)), h('td', null, r ? h('code', null, r[0]) : h('span', {class:'meta'}, '—')),
+    h('td', null, r ? r[1].slice(0, 6).map(e => h('div', null, h('span', {class:'meta'}, (e[2] || '') + ' '), fnLink(e[3], e[3] >= 0 ? null : e[4]))) : ''), h('td', null, fileLink(fi, l))); }, 'Filter…', 600));
   main.append(...clientSide());
   main.append(h('h2', null, 'JavaScript sink sites (' + D.jsk.length + ')'));
   main.append(filterTable(['Category', 'Code', 'Location'], D.jsk, ([c, fi, l, t]) => h('tr', null, h('td', null, h('span', {class:'cat'}, c)), h('td', null, h('code', null, t)), h('td', null, fileLink(fi, l))), 'Filter…', 800));

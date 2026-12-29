@@ -375,6 +375,42 @@ add_role('real', 'Real', ['edit'=>true]);
         expr = collect(self.build('aspnet', {'Api.cs': ''}, attrs=['Authorize(Roles="Admin")', 'AllowAnonymous']))['entry_requirements']['0']
         self.assertEqual(expr, {'op': 'true'})
 
+    def test_aspnet_custom_default_and_fallback_policies_remain_unknown(self):
+        source = '''services.AddAuthorization(o => {
+    o.DefaultPolicy = new AuthorizationPolicyBuilder().RequireClaim("team", "staff").Build();
+    o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireClaim("region", "west").Build();
+    o.AddPolicy("Writer", p => p.RequireRole("Editor"));
+});'''
+        cases = [(['Authorize'], 'Authorize', 'ASP.NET custom DefaultPolicy'),
+                 ([], 'fallback policy (Program.cs)', 'ASP.NET custom FallbackPolicy or global authorization policy')]
+        for attrs, gate, expected in cases:
+            with self.subTest(gate=gate):
+                expr = collect(self.build('aspnet', {'Program.cs': source}, attrs=attrs, gate=gate, level='login'))['entry_requirements']['0']
+                self.assertIn(('unknown', expected), self.leaves(expr))
+                self.assertNotIn(('authenticated', None), self.leaves(expr))
+        named = collect(self.build('aspnet', {'Program.cs': source}, attrs=['Authorize(Policy="Writer")']))['entry_requirements']['0']
+        self.assertIn(('role', 'Editor'), self.leaves(named))
+        self.assertNotIn(('unknown', 'ASP.NET custom DefaultPolicy'), self.leaves(named))
+        for marker in ('AllowAnonymous', 'AllowAnonymousAttribute', 'AllowAnonymous()'):
+            with self.subTest(marker=marker):
+                anonymous = collect(self.build('aspnet', {'Program.cs': source}, attrs=['Authorize', marker]))['entry_requirements']['0']
+                self.assertEqual(anonymous, {'op': 'true'})
+
+    def test_aspnet_builder_policy_setters_and_scheme_only_authorize(self):
+        source = '''builder.Services.AddAuthorizationBuilder()
+    .SetDefaultPolicy(new AuthorizationPolicyBuilder().RequireClaim("team", "staff").Build())
+    .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireClaim("team", "staff").Build());'''
+        expr = collect(self.build('aspnet', {'Program.cs': source}, attrs=['Authorize(AuthenticationSchemes="Bearer")']))['entry_requirements']['0']
+        self.assertIn(('unknown', 'ASP.NET custom DefaultPolicy'), self.leaves(expr))
+        self.assertIn(('context', 'ASP.NET authentication schemes: Bearer'), self.leaves(expr))
+
+    def test_aspnet_named_policy_keeps_unparsed_requirements(self):
+        source = '''services.AddAuthorization(o => o.AddPolicy("Writer", p =>
+            p.RequireRole("Editor").AddRequirements(new CustomRequirement())));'''
+        expr = collect(self.build('aspnet', {'Program.cs': source}, attrs=['Authorize(Policy="Writer")']))['entry_requirements']['0']
+        self.assertIn(('role', 'Editor'), self.leaves(expr))
+        self.assertIn(('unknown', 'Additional ASP.NET policy requirements'), self.leaves(expr))
+
     def test_custom_aspnet_filters_are_not_plain_authentication(self):
         cases = [(['AuthorizeAdmin', 'CheckPermission(Permissions.View)'], False),
                  (['Authorize(Roles="Editor")', 'CheckPermission(Permissions.View)'], True),

@@ -5,6 +5,7 @@ Conditions describe enforced branches, not merely calls whose names sound like c
 ``enforce: true``, explicitly state that a standalone call fails closed.
 """
 import ast
+from bisect import bisect_left, bisect_right
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ MAX_STEPS = 30000
 MAX_EXPRESSION = 96
 MAX_EXPRESSION_TEXT = 4096
 MAX_EVIDENCE = 16
+MAX_GUARD_BODIES = 120000
 TRUE = {'op': 'true'}
 FALSE = {'op': 'false'}
 
@@ -150,6 +152,12 @@ class Predicates:
         self.call_effects = call_effects or {}
         self.capabilities = {k.lower().lstrip('->'): int(v) for k, v in (profile.get('cap_guards') or {}).items()}
         self.config = profile.get('authorization_guards') or {}
+        self.known_enforced = {re.split(r'->|::|\.', name)[-1] for name in self.enforced_helpers}
+        self.known_enforced.update(re.split(r'->|::|\.', name)[-1]
+                                   for name, spec in self.config.items() if spec.get('enforce'))
+        if self.language != 'c':
+            self.known_enforced.update(('require_login', 'requirelogin', 'auth_redirect', 'require_authenticated',
+                                        'require_capability', 'denyaccessunlessgranted', 'authorize', 'abort_if', 'abort_unless'))
 
     @staticmethod
     def bind_helper(helper, args, name):
@@ -287,16 +295,9 @@ class Predicates:
             return rule
         called = _call(tokens)
         if not called:
-            known = {re.split(r'->|::|\.', name)[-1] for name in self.enforced_helpers}
-            for name, spec in self.config.items():
-                if spec.get('enforce'):
-                    known.add(re.split(r'->|::|\.', name)[-1])
-            if self.language != 'c':
-                known.update(('require_login', 'requirelogin', 'auth_redirect', 'require_authenticated',
-                              'require_capability', 'denyaccessunlessgranted', 'authorize', 'abort_if', 'abort_unless'))
             for index, token in enumerate(tokens[:-1]):
                 name = token.v if self.language == 'c' else token.v.lower()
-                if token.k == 'id' and tokens[index + 1].v == '(' and (name in known or (token.line, name) in self.call_effects):
+                if token.k == 'id' and tokens[index + 1].v == '(' and (name in self.known_enforced or (token.line, name) in self.call_effects):
                     return unknown('Conditional or embedded authorization helper: ' + token.v)
             return None
         full_name, args = called
@@ -366,7 +367,7 @@ class CParser:
             if after < end and ts[after].v.lower() in ('else', 'elseif'):
                 no, after = self.statement(after + (ts[after].v.lower() == 'else'), end)
             return _node('if', ts[start].line, ts[min(after - 1, end - 1)].line,
-                         header_end=ts[close].line, condition=ts[start + 2:close],
+                         header_end=ts[close].line, condition=list(ts[start + 2:close]),
                          yes=[yes] if yes else [], no=[no] if no else []), after
         if word in ('while', 'for', 'foreach', 'switch', 'try', 'catch', 'finally', 'do'):
             body_start = start + 1
@@ -381,7 +382,7 @@ class CParser:
                 stop = self.matches[stop] + 1
             else:
                 stop += 1
-        parts = ts[start:stop]
+        parts = list(ts[start:stop])
         kind = 'return' if word == 'return' else 'stop' if word in ('throw', 'exit', 'die') else 'expr'
         called = _call(parts)
         if called and re.split(r'->|::|\.', called[0])[-1].lower() in ('wp_die', 'abort', 'exit', 'die'):
@@ -674,8 +675,9 @@ def _bodyless_declaration(B, fid, tokens, source_tokens, source_matches):
     if owner[0] != 'interface' and 'abstract' not in modifiers:
         return False
     # Confirm the containing type is complete and permits bodyless declarations.
-    positions = [i for i, t in enumerate(source_tokens[:-1])
-                 if t.line == owner[3] and t.v.lower() in ('interface', 'class', 'trait', 'record')
+    positions = [i for i, t in enumerate(source_tokens)
+                 if i + 1 < len(source_tokens) and t.line == owner[3] and
+                 t.v.lower() in ('interface', 'class', 'trait', 'record')
                  and source_tokens[i + 1].v == owner[1]]
     if len(positions) != 1:
         return False
@@ -718,8 +720,69 @@ def _bodyless_declaration(B, fid, tokens, source_tokens, source_matches):
     return len(candidates) == 1
 
 
+class _TokenWindow:
+    """Index a function's tokens without copying the containing file's token list."""
+
+    def __init__(self, tokens, start, end):
+        self.tokens, self.start, self.end = tokens, start, end
+
+    def __len__(self):
+        return self.end - self.start
+
+    def __iter__(self):
+        for index in range(self.start, self.end):
+            yield self.tokens[index]
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            start, end, step = index.indices(len(self))
+            if step != 1:
+                return [self[i] for i in range(start, end, step)]
+            return _TokenWindow(self.tokens, self.start + start, self.start + end)
+        if index < 0:
+            index += len(self)
+        if index < 0 or index >= len(self):
+            raise IndexError(index)
+        return self.tokens[self.start + index]
+
+
+class _TokenLines:
+    """Let bisect search token lines without a second per-file list."""
+
+    def __init__(self, tokens):
+        self.tokens = tokens
+
+    def __len__(self):
+        return len(self.tokens)
+
+    def __getitem__(self, index):
+        return self.tokens[index].line
+
+
+def _outside_nested(tokens, intervals):
+    """Remove child-function lines in one pass, including overlapping child ranges."""
+    merged = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    kept, index = [], 0
+    for token in tokens:
+        while index < len(merged) and token.line > merged[index][1]:
+            index += 1
+        if index == len(merged) or token.line < merged[index][0]:
+            kept.append(token)
+    return kept
+
+
 def analyze(B):
     """Return source-line requirements and conservative Boolean-return summaries."""
+    if len(B.m.F) > MAX_GUARD_BODIES:
+        reason = ('Authorization guard analysis skipped: ' + str(len(B.m.F)) +
+                  ' function and file bodies exceed the ' + str(MAX_GUARD_BODIES) + '-body budget.')
+        return {'regions': {}, 'returns': {}, 'continuations': {}, 'limitations': [reason],
+                'guard_coverage': {'status': 'skipped', 'reason': reason}}
     result = {'regions': {}, 'returns': {}, 'limitations': []}
     nodes_by_fid, declarations = {}, {}
     functions_by_file = {}
@@ -734,7 +797,11 @@ def analyze(B):
             tree = ast.parse(source, filename=rel) if language == 'py' else None
             definitions = {node.lineno: node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))} if tree else {}
             token_cache = _lex(source, language) if language not in ('py', 'asp') else None
+            token_lines = _TokenLines(token_cache) if token_cache is not None else ()
             token_matches = csharp.match_brackets(token_cache) if token_cache is not None else {}
+            children = sorted((B.m.F[i][2], B.m.F[i][3], i) for i in fids
+                              if B.m.F[i][0] != '(top-level)')
+            child_starts = [row[0] for row in children]
             for fid in fids:
                 fn = B.m.F[fid]
                 start, end = fn[2], fn[3]
@@ -754,17 +821,20 @@ def analyze(B):
                     text = '\n' * (start - 1) + ''.join(lines[start - 1:end])
                     nodes = _vb_nodes(text)
                 else:
-                    tokens = [t for t in token_cache if start <= t.line <= end]
+                    tokens = _TokenWindow(token_cache, bisect_left(token_lines, start),
+                                          bisect_right(token_lines, end))
                     if fn[0] != '(top-level)' and _bodyless_declaration(B, fid, tokens, token_cache, token_matches):
                         declarations[fid] = {'predicate': unknown('Authorization implementation is not present: ' + fn[0]),
                                              'normal': unknown('Authorization implementation is not present: ' + fn[0]),
                                              'enforces': True, 'subjects': []}
                         continue
-                    nested = [B.m.F[i] for i in fids if i != fid and B.m.F[i][0] != '(top-level)' and
-                              start <= B.m.F[i][2] and B.m.F[i][3] <= end and
-                              not (fn[0] != '(top-level)' and B.m.F[i][2:4] == fn[2:4] and B.m.F[i][0] == fn[0])]
+                    nested = [(child_start, child_end) for child_start, child_end, i in
+                              children[bisect_left(child_starts, start):bisect_right(child_starts, end)]
+                              if i != fid and child_end <= end and
+                              not (fn[0] != '(top-level)' and child_start == start and child_end == end and
+                                   B.m.F[i][0] == fn[0])]
                     if nested:
-                        tokens = [t for t in tokens if not any(n[2] <= t.line <= n[3] for n in nested)]
+                        tokens = _outside_nested(tokens, nested)
                     if fn[0] != '(top-level)':
                         opening = next((i for i, t in enumerate(tokens) if t.v == '{'), None)
                         if opening is None:
@@ -814,8 +884,12 @@ def analyze(B):
         summary_files, helper_cache = {}, {}
         for other, summary in summaries.items():
             summary_files.setdefault(B.m.F[other][1], []).append((other, summary))
+        active_file = None
         for fid, nodes in nodes_by_fid.items():
             fn = B.m.F[fid]
+            if fn[1] != active_file:
+                helper_cache.clear()  # Helpers are resolved only within the current lexical file.
+                active_file = fn[1]
             rel, _, _, language = B.files[fn[1]]
             profile = B.profiles.get(language, {})
             # Only unambiguous definitions in the caller's lexical file/class supply

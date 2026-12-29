@@ -1,6 +1,8 @@
 """Report output keeps byte parity without whole-document encoding allocations."""
 import json
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -40,12 +42,18 @@ class ReportOutputTests(unittest.TestCase):
         self.assertEqual(json.loads(embedded)['name'], name)
         self.assertIn('\\u003c/script>', embedded)
 
-    def test_local_path_leak_is_rejected_before_output_is_opened(self):
+    def test_local_path_leak_preserves_existing_output(self):
         self.output.write_bytes(b'preserve existing report')
-        with mock.patch.object(core, '_write_report') as writer:
-            with self.assertRaisesRegex(SystemExit, 'refusing to write'):
-                core.run(str(self.source), {'name': str(self.source), 'out': str(self.output)})
-        writer.assert_not_called()
+        with self.assertRaisesRegex(SystemExit, 'refusing to write'):
+            core.run(str(self.source), {'name': str(self.source), 'out': str(self.output)})
+        self.assertEqual(self.output.read_bytes(), b'preserve existing report')
+
+    def test_path_leak_crossing_encoder_chunks_is_rejected(self):
+        self.output.write_bytes(b'preserve existing report')
+        secret = '/private/project'
+        payload = {'values': ['x' * 65530 + secret]}
+        with self.assertRaisesRegex(SystemExit, 'refusing to write'):
+            core._write_report(self.output, 'BEFORE__DATA__AFTER', payload, {secret})
         self.assertEqual(self.output.read_bytes(), b'preserve existing report')
 
     def test_invalid_template_is_rejected_before_output_is_opened(self):
@@ -53,6 +61,45 @@ class ReportOutputTests(unittest.TestCase):
             with self.subTest(template=template), self.assertRaises(ValueError):
                 core._write_report(self.output, template, '{}')
         self.assertFalse(self.output.exists())
+
+    def test_new_report_uses_normal_create_mode_and_existing_mode_is_preserved(self):
+        comparison = self.root / 'comparison.html'
+        comparison.write_text('ordinary create')
+        core._write_report(self.output, 'BEFORE__DATA__AFTER', {'value': 'α'})
+        self.assertEqual(stat.S_IMODE(self.output.stat().st_mode),
+                         stat.S_IMODE(comparison.stat().st_mode))
+        self.output.chmod(0o640)
+        core._write_report(self.output, 'BEFORE__DATA__AFTER', {'value': 'β'})
+        self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o640)
+        self.assertEqual(self.output.read_text(), 'BEFORE{"value":"β"}AFTER')
+
+    def test_existing_report_streams_when_parent_cannot_create_temp_file(self):
+        self.output.write_text('old report')
+        with mock.patch.object(core.tempfile, 'mkstemp', side_effect=PermissionError('directory is read-only')):
+            size = core._write_report(self.output, 'BEFORE__DATA__AFTER', {'value': 'α'})
+        expected = 'BEFORE{"value":"α"}AFTER'
+        self.assertEqual(self.output.read_text(), expected)
+        self.assertEqual(size, len(expected))
+        self.assertEqual(self.output.stat().st_size, len(expected.encode('utf-8')))
+        with mock.patch.object(core.tempfile, 'mkstemp', side_effect=PermissionError('directory is read-only')):
+            with self.assertRaises(PermissionError):
+                core._write_report(self.root / 'missing.html', 'BEFORE__DATA__AFTER', {})
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX directory permissions')
+    def test_existing_report_in_read_only_directory(self):
+        directory = self.root / 'read-only'
+        directory.mkdir()
+        output = directory / 'existing.html'
+        output.write_text('old report')
+        directory.chmod(0o500)
+        try:
+            if os.access(directory, os.W_OK):
+                self.skipTest('the process can create files despite directory mode')
+            size = core._write_report(output, 'BEFORE__DATA__AFTER', {'value': 'α'})
+            self.assertEqual(output.read_text(), 'BEFORE{"value":"α"}AFTER')
+            self.assertEqual(size, len('BEFORE{"value":"α"}AFTER'))
+        finally:
+            directory.chmod(0o700)
 
     @unittest.skipUnless(sys.platform.startswith('linux') and Path('/proc/self/statm').is_file(), 'Linux address-space limit check')
     def test_chunked_unicode_write_succeeds_when_whole_write_exceeds_memory_limit(self):

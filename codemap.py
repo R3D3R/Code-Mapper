@@ -73,6 +73,12 @@ def main(argv=None):
         if res['unresolved_steps']:
             print('unresolved flowchart steps:', ', '.join(res['unresolved_steps']))
         print('wrote %s (%.1f MB) in %.0fs' % (res['out'], res['size'] / 1e6, time.time() - t0))
+    failed = [check for check in res.get('checks', [])
+              if check[0].startswith('Known-answer:') and check[1] < check[2]]
+    if failed:
+        print('[codemap] %d known-answer check(s) failed; review source coverage and the map checks.' % len(failed),
+              file=sys.stderr)
+        return 1
     return 0
 
 

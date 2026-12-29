@@ -60,6 +60,7 @@ class Analyzer:
         self.variables, self.pointer_vars, self.typedefs = set(), set(), {}
         self.function_names = set()
         self.returned, self.occurrences, self.visits = {}, {}, 0
+        self.break_targets = []  # Innermost loop or switch exit collector.
         self.sinks = profile.get('sinks') or {}
         self.sink_args = profile.get('sink_args') or {}
         self.call_sink_args = profile.get('c_sink_args') or {}
@@ -508,7 +509,11 @@ class Analyzer:
                 self.statement(node.init)
             self.tx(node.cond)
             baseline = self.state()
-            self.statement(node.stmt)
+            self.break_targets.append(None)
+            try:
+                self.statement(node.stmt)
+            finally:
+                self.break_targets.pop()
             if isinstance(node, c_ast.For):
                 self.tx(node.next)
             self.join_states(baseline, self.state())
@@ -517,22 +522,38 @@ class Analyzer:
             self.tx(node.cond)
             baseline = self.state()
             branches = getattr(node.stmt, 'block_items', None) or [node.stmt]
-            merged = baseline
-            preceding = baseline
-            # Each case is a possible entry; sequential traversal alone loses earlier writes.
-            for branch in branches:
-                self.join_states(baseline, preceding)
-                self.statement(branch)
-                preceding = self.state()
-                self.join_states(merged, preceding)
-                merged = self.state()
+            # A case can be entered directly or by falling through from the previous case.
+            exits = [] if any(isinstance(branch, c_ast.Default) for branch in branches) else [baseline]
+            preceding = None
+            self.break_targets.append(exits)
+            try:
+                for branch in branches:
+                    self.restore(baseline)
+                    if preceding is not None:
+                        self.join_states(baseline, preceding)
+                    falls = self.statement(branch)
+                    preceding = self.state() if falls else None
+            finally:
+                self.break_targets.pop()
+            if preceding is not None:
+                exits.append(preceding)
+            if exits:
+                self.restore(exits[0])
+                for state in exits[1:]:
+                    self.join_states(self.state(), state)
+            else:
+                return False
         elif isinstance(node, (c_ast.Case, c_ast.Default)):
             for statement in node.stmts or []:
                 if not self.statement(statement):
-                    break
+                    return False
         elif isinstance(node, c_ast.Label):
             return self.statement(node.stmt)
-        elif isinstance(node, (c_ast.Break, c_ast.Continue)):
+        elif isinstance(node, c_ast.Break):
+            if self.break_targets and self.break_targets[-1] is not None:
+                self.break_targets[-1].append(self.state())
+            return False
+        elif isinstance(node, c_ast.Continue):
             return False
         elif isinstance(node, c_ast.Goto):
             self.limit('C goto control flow is approximated in source order.')

@@ -248,8 +248,9 @@ The fixtures are small synthetic applications that contain deliberately unsafe c
 The large-project harness limits scanner memory, elapsed time and map size; it exercises both role-search
 directions and saves separate scan, search and viewer reports. Its exit codes are `0` for completed
 checks, `2` for partial coverage, and `1` for failure. Passing smoke checks does not verify application
-authorization semantics. See [the pinned framework test matrix](docs/LARGE_PROJECT_QA.md) for source
-versions, observations and remaining gaps. All experimental changes remain on `dev`.
+authorization semantics. See [the latest regression QA](docs/QA_REGRESSIONS_2026-12-29.md) and
+[the pinned framework test matrix](docs/LARGE_PROJECT_QA.md) for source versions, observations
+and remaining gaps. All experimental changes remain on `dev`.
 
 ## Project layout
 

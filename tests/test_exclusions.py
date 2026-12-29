@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -93,12 +94,38 @@ class ExclusionTests(unittest.TestCase):
         self.assertIn('inside the source folder', err.getvalue())
         run.assert_not_called()
 
+    def test_cli_fails_when_a_known_answer_is_missing(self):
+        result = {'checks': [['Known-answer: expected route', 0, 1, '']]}
+        with contextlib.redirect_stderr(io.StringIO()) as err, mock.patch.object(codemap.core, 'run', return_value=result):
+            self.assertEqual(codemap.main([str(self.root), '-q']), 1)
+        self.assertIn('known-answer check(s) failed', err.getvalue())
+
+    @unittest.skipUnless(shutil.which('php'), 'php-cli not found')
+    def test_incomplete_drupal_source_returns_failure_after_writing_map(self):
+        marker = self.root / 'core/lib/Drupal.php'
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text('<?php class Drupal {}\n')
+        output = Path(self.tmp.name) / 'incomplete.html'
+        process = subprocess.run([sys.executable, str(Path(codemap.__file__)), str(self.root),
+                                  '-p', 'drupal', '-q', '-o', str(output)],
+                                 capture_output=True, text=True, timeout=20)
+        self.assertEqual(process.returncode, 1, process.stderr)
+        self.assertTrue(output.is_file())
+        self.assertIn('known-answer check(s) failed', process.stderr)
+
     def test_run_uses_selected_files_in_generated_map(self):
         out = Path(self.tmp.name) / 'map.html'
         result = core.run(str(self.root), {'out': str(out), 'return_data': True,
                                          'exclude_folders': ['folder', 'nested'],
                                          'exclude_files': ['skip.py', 'other/drop.py']})
         self.assertEqual({row[0] for row in result['data']['files']}, {'keep.py', 'other/keep.py'})
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'named pipes are unavailable')
+    def test_named_pipe_is_not_selected_or_read(self):
+        os.mkfifo(self.root / 'pipe.php')
+        self.assertNotIn('pipe.php', self.selected())
+        result = core.run(str(self.root), {'out': str(Path(self.tmp.name) / 'map.html'), 'return_data': True})
+        self.assertNotIn('pipe.php', {row[0] for row in result['data']['files']})
 
     @unittest.skipUnless(shutil.which('php'), 'php-cli not found')
     def test_php_extractor_honors_explicit_selection_and_empty_selection(self):

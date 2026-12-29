@@ -47,6 +47,8 @@ class Model:
         self.extra_listeners = []     # added by framework modules: [hook, cbFid, cbText, ownerFid, line, priority, kind]
         self.extra_refs = []          # [fromFid, toFid, line]
         self.hook_alias = {}          # fired/registered hook name -> canonical name
+        self._descendant_cache = {}
+        self._override_cache = {}
         self._load()
 
     # ------------------------------------------------------------------ loading
@@ -60,12 +62,15 @@ class Model:
         self.classes, self.CPROPS = [], []
         self.cls_short = collections.defaultdict(lambda: collections.defaultdict(list))
         self.cls_fq = collections.defaultdict(dict)
-        self.file_ns, self.file_use = {}, {}
+        self.cls_short_exact = collections.defaultdict(lambda: collections.defaultdict(list))
+        self.cls_fq_exact = collections.defaultdict(dict)
+        self.file_ns, self.file_use, self.file_use_exact = {}, {}, {}
         for r in self.records:
             fi = fidx[r['p']]
             lang = r.get('lang', 'php')
             self.file_ns[fi] = r.get('ns', '') or ''
             self.file_use[fi] = {k.lower(): v for k, v in (r.get('use') or {}).items()}
+            self.file_use_exact[fi] = r.get('use') or {}
             for row in r.get('cl', []):
                 k, n, l, e, ext, impl, traits, doc, props = row[:9]
                 attrs = row[9] if len(row) > 9 else []
@@ -73,6 +78,9 @@ class Model:
                 ci = len(self.classes)
                 self.cls_short[lang][n.lower()].append(ci)
                 self.cls_fq[lang].setdefault(fq.lower().lstrip('\\.'), ci)
+                if lang in ('py', 'cs'):
+                    self.cls_short_exact[lang][n].append(ci)
+                    self.cls_fq_exact[lang].setdefault(fq.lstrip('\\.'), ci)
                 self.classes.append([k, n, fi, l, e, ext, impl, traits, doc[0], doc[1], attrs, fq])
                 self.CPROPS.append(props or {})
         # parents (resolved) and children
@@ -91,6 +99,7 @@ class Model:
         self.top_of = {}
         self.func_by = collections.defaultdict(lambda: collections.defaultdict(list))
         self.func_q = collections.defaultdict(lambda: collections.defaultdict(list))
+        self.func_q_exact = collections.defaultdict(lambda: collections.defaultdict(list))
         self.meth = {}
         self.meth_by = collections.defaultdict(lambda: collections.defaultdict(list))
         for r in self.records:
@@ -125,12 +134,14 @@ class Model:
                 self.ATTRS.append(x.get('at') or [])
                 self.C_TUS.append(set(x.get('tu') or [r['p']]))
                 if ci >= 0:
-                    self.meth.setdefault((ci, x['n'].lower()), fid)
+                    self.meth.setdefault((ci, x['n'] if lang in ('py', 'cs') else x['n'].lower()), fid)
                     self.meth_by[lang][x['n'].lower()].append(fid)
                 else:
                     self.func_by[lang][x['n'] if lang == 'c' else x['n'].lower()].append(fid)
                     q = x.get('q') or ((self.file_ns[fi] + SEP.get(lang, '\\') + x['n']) if self.file_ns[fi] else x['n'])
                     self.func_q[lang][q if lang == 'c' else q.lower()].append(fid)
+                    if lang in ('py', 'cs'):
+                        self.func_q_exact[lang][q].append(fid)
         self.METHODS_OF = collections.defaultdict(list)
         for i, x in enumerate(self.F):
             if x[4] >= 0:
@@ -155,13 +166,15 @@ class Model:
             ns = self.file_ns.get(fi, '')
             return (ns + '\\' + n) if ns else n
         first, _, rest = n.partition(sep)
-        u = self.file_use.get(fi, {}).get(first.lower())
+        u = (self.file_use_exact.get(fi, {}).get(first) if lang in ('py', 'cs')
+             else self.file_use.get(fi, {}).get(first.lower()))
         if u:
             return u + (sep + rest if rest else '')
         return n
 
     def class_in_file(self, name, fi, lang):
-        c = self.cls_short[lang].get(name.lower(), [])
+        c = (self.cls_short_exact[lang].get(name, []) if lang in ('py', 'cs')
+             else self.cls_short[lang].get(name.lower(), []))
         for i in c:
             if self.classes[i][2] == fi:
                 return i
@@ -175,6 +188,28 @@ class Model:
             return name
         lang = lang or (self.lang_of_file(fi) if fi is not None else 'php')
         sep = SEP.get(lang, '\\')
+        if lang in ('py', 'cs'):
+            if fi is not None:
+                q = self.qualify(name, fi).lstrip('\\.')
+                if q in self.cls_fq_exact[lang]:
+                    return self.cls_fq_exact[lang][q]
+                if lang == 'cs':
+                    for ns in self.file_use.get(fi, {}).get('*', '').split(';'):
+                        if ns and ns + '.' + name in self.cls_fq_exact[lang]:
+                            return self.cls_fq_exact[lang][ns + '.' + name]
+                    ns = self.file_ns.get(fi, '')
+                    while ns:
+                        qualified = ns + '.' + name
+                        if qualified in self.cls_fq_exact[lang]:
+                            return self.cls_fq_exact[lang][qualified]
+                        ns = ns.rpartition('.')[0]
+            short = name.lstrip('\\.').replace('\\', sep).split(sep)[-1]
+            candidates = self.cls_short_exact[lang].get(short, [])
+            if fi is not None:
+                for candidate in candidates:
+                    if self.classes[candidate][2] == fi:
+                        return candidate
+            return candidates[0] if candidates else -1
         if fi is not None:
             q = self.qualify(name, fi).lower().lstrip('\\.')
             if q in self.cls_fq[lang]:
@@ -211,7 +246,8 @@ class Model:
         if ci < 0 or ci in seen:
             return None
         seen.add(ci)
-        t = self.meth.get((ci, m.lower()))
+        lang = self.lang_of_file(self.classes[ci][2])
+        t = self.meth.get((ci, m if lang in ('py', 'cs') else m.lower()))
         if t is not None:
             return t
         for tr in self.classes[ci][7]:
@@ -221,20 +257,39 @@ class Model:
         return self.resolve_method(self.PARENT[ci], m, seen) if self.PARENT[ci] >= 0 else None
 
     def descendants(self, ci, out=None):
-        out = [] if out is None else out
-        for i in self.children.get(ci, []):
-            if i not in out:
-                out.append(i)
-                self.descendants(i, out)
+        if ci not in self._descendant_cache:
+            found, seen = [], set()
+            pending = list(reversed(self.children.get(ci, [])))
+            while pending:
+                child = pending.pop()
+                if child in seen:
+                    continue
+                seen.add(child)
+                found.append(child)
+                pending.extend(reversed(self.children.get(child, [])))
+            if len(self._descendant_cache) < 4096:
+                self._descendant_cache[ci] = tuple(found)
+        else:
+            found = self._descendant_cache[ci]
+        if out is None:
+            return list(found)
+        present = set(out)
+        for child in found:
+            if child not in present:
+                out.append(child)
+                present.add(child)
         return out
 
     def overrides(self, ci, m):
-        out = []
-        for d in self.descendants(ci):
-            t = self.meth.get((d, m.lower()))
-            if t is not None:
-                out.append(t)
-        return out
+        lang = self.lang_of_file(self.classes[ci][2])
+        key = (ci, m if lang in ('py', 'cs') else m.lower())
+        if key not in self._override_cache:
+            result = tuple(t for d in self.descendants(ci) if (t := self.meth.get((d, key[1]))) is not None)
+            if len(self._override_cache) < 32768:
+                self._override_cache[key] = result
+        else:
+            result = self._override_cache[key]
+        return list(result)
 
     def functions_named(self, name, fid):
         """Plain (non-method) functions a call to `name` from fid can reach."""
@@ -252,11 +307,26 @@ class Model:
         n = name.lstrip('\\')
         if sep in n or (lang == 'php' and '\\' in n):
             q = self.qualify(name, fi) if lang != 'php' or not name.startswith('\\') else n
-            ids = self.func_q[lang].get(q.lower()) or self.func_q[lang].get(n.lower())
+            ids = ((self.func_q_exact[lang].get(q) or self.func_q_exact[lang].get(n)) if lang in ('py', 'cs')
+                   else (self.func_q[lang].get(q.lower()) or self.func_q[lang].get(n.lower())))
+            if ids and lang in ('py', 'cs'):
+                short = n.replace('\\', sep).split(sep)[-1]
+                ids = [i for i in ids if self.F[i][0] == short]
             if ids:
                 return ids
+            if lang in ('py', 'cs'):
+                return []
             n = n.replace('\\', sep).split(sep)[-1]
         ids = self.func_by[lang].get(n.lower(), [])
+        if lang in ('py', 'cs'):
+            ids = [i for i in ids if self.F[i][0] == n]
+            same = [i for i in ids if self.F[i][1] == fi]
+            if same:
+                return same
+            imported = self.file_use_exact.get(fi, {}).get(n)
+            if imported:
+                return self.func_q_exact[lang].get(imported, [])
+            return ids if len(ids) <= 1 else []
         if lang == 'php' or len(ids) <= 1:
             if lang == 'php' and len(ids) > 1 and self.file_ns.get(fi):
                 q = (self.file_ns[fi] + '\\' + n).lower()
@@ -266,9 +336,10 @@ class Model:
         same = [i for i in ids if self.F[i][1] == fi]
         if same:
             return same
-        u = self.file_use.get(fi, {}).get(n.lower())
+        u = (self.file_use_exact.get(fi, {}).get(n) if lang in ('py', 'cs')
+             else self.file_use.get(fi, {}).get(n.lower()))
         if u:
-            hit = self.func_q[lang].get(u.lower())
+            hit = self.func_q_exact[lang].get(u) if lang in ('py', 'cs') else self.func_q[lang].get(u.lower())
             if hit:
                 return hit
         return []
@@ -276,7 +347,8 @@ class Model:
     def fid_of(self, cname, m):
         """Find a method declared on a class, without searching its ancestors."""
         ci = cname if isinstance(cname, int) else self.class_index(cname)
-        t = self.meth.get((ci, m.lower())) if ci >= 0 else None
+        lang = self.lang_of_file(self.classes[ci][2]) if ci >= 0 else ''
+        t = self.meth.get((ci, m if lang in ('py', 'cs') else m.lower())) if ci >= 0 else None
         return -1 if t is None else t
 
     def resolve_callback(self, cb, owner, as_class=None):
@@ -301,6 +373,8 @@ class Model:
                 if r is not None:
                     return r, '$this->' + cb[1] + '->' + cb[2]
             cands = self.meth_by[lang].get(cb[2].lower(), [])
+            if lang in ('py', 'cs'):
+                cands = [i for i in cands if self.F[i][0] == cb[2]]
             return (cands[0] if len(cands) == 1 else -1), '$this->' + cb[1] + '->' + cb[2]
         if kind == 'om':
             for t in self.local_types(owner, cb[2]) if cb[2].startswith('$') else []:
@@ -308,6 +382,8 @@ class Model:
                 if r is not None:
                     return r, cb[2] + '->' + cb[1]
             cands = self.meth_by[lang].get(cb[1].lower(), [])
+            if lang in ('py', 'cs'):
+                cands = [i for i in cands if self.F[i][0] == cb[1]]
             return (cands[0] if len(cands) == 1 else -1), cb[2] + '->' + cb[1]
         if kind == 'cl':
             return owner, 'closure in ' + (self.F[owner][0] if self.F[owner][0] != '(top-level)' else self.files[fi][0])
@@ -503,6 +579,8 @@ class Model:
                                 stat['override_edges'] += 1
                     continue
                 cands = self.meth_by[lang].get(name.lower(), [])
+                if lang in ('py', 'cs'):
+                    cands = [i for i in cands if F[i][0] == name]
                 if len(cands) == 1:
                     stat['method_unique'] += 1
                     prob.setdefault(cands[0], line)

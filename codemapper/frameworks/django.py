@@ -107,13 +107,99 @@ def entries(B):
         tree = PY.parse(B, rel)
         if tree is None:
             return
+        def module_statements(body, conditional=False):
+            """Follow module control blocks without treating nested functions as URLconf setup."""
+            blocks = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try)
+            if hasattr(ast, 'Match'):
+                blocks += (ast.Match,)
+            branches = (ast.ExceptHandler,)
+            if hasattr(ast, 'match_case'):
+                branches += (ast.match_case,)
+            for stmt in body:
+                yield stmt, conditional
+                if isinstance(stmt, blocks):
+                    if isinstance(stmt, ast.If) and isinstance(stmt.test, ast.Constant) and type(stmt.test.value) is bool:
+                        yield from module_statements(stmt.body if stmt.test.value else stmt.orelse, conditional)
+                        continue
+                    for field in ('body', 'orelse', 'finalbody', 'handlers', 'cases'):
+                        for item in getattr(stmt, field, []):
+                            if isinstance(item, branches):
+                                yield from module_statements(item.body, True)
+                            elif isinstance(item, ast.stmt):
+                                yield from module_statements([item], True)
+
+        statements = list(module_statements(tree.body))
+        bindings, url_expressions = {}, []
         routers = {}
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'register' and len(node.args) >= 2:
-                rp = node.args[0].value if isinstance(node.args[0], ast.Constant) else ''
-                routers.setdefault(PY_name(node.func.value), []).append((rp, node.args[1], node.lineno))
-        for node in ast.walk(tree):
-            if not (isinstance(node, ast.Call) and PY_name(node.func) in ('path', 're_path', 'url') and len(node.args) >= 2):
+        for stmt, conditional in statements:
+            if isinstance(stmt, ast.Assign):
+                for target in stmt.targets:
+                    if isinstance(target, ast.Name):
+                        if target.id == 'urlpatterns':
+                            extends = any(isinstance(node, ast.Name) and node.id == 'urlpatterns'
+                                          for node in ast.walk(stmt.value))
+                            if conditional or extends:
+                                url_expressions.append(stmt.value)
+                            else:
+                                url_expressions = [stmt.value]
+                        else:
+                            if conditional:
+                                bindings.setdefault(target.id, []).append(stmt.value)
+                            else:
+                                bindings[target.id] = [stmt.value]
+            elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value:
+                if stmt.target.id == 'urlpatterns':
+                    if conditional:
+                        url_expressions.append(stmt.value)
+                    else:
+                        url_expressions = [stmt.value]
+                else:
+                    if conditional:
+                        bindings.setdefault(stmt.target.id, []).append(stmt.value)
+                    else:
+                        bindings[stmt.target.id] = [stmt.value]
+            elif isinstance(stmt, ast.AugAssign) and isinstance(stmt.target, ast.Name) and stmt.target.id == 'urlpatterns':
+                url_expressions.append(stmt.value)
+            elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+                call = stmt.value
+                if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) and call.func.value.id == 'urlpatterns' and call.args:
+                    if call.func.attr in ('append', 'extend'):
+                        url_expressions.append(call.args[0])
+                if isinstance(call.func, ast.Attribute) and call.func.attr == 'register' and len(call.args) >= 2:
+                    rp = call.args[0].value if isinstance(call.args[0], ast.Constant) else ''
+                    routers.setdefault(PY_name(call.func.value), []).append((rp, call.args[1], call.lineno))
+
+        def url_calls(expr, visited=frozenset()):
+            if isinstance(expr, ast.Call) and PY_name(expr.func) in ('path', 're_path', 'url'):
+                yield expr
+            elif isinstance(expr, ast.Name) and expr.id in bindings and expr.id not in visited:
+                for value in bindings[expr.id]:
+                    yield from url_calls(value, visited | {expr.id})
+            elif isinstance(expr, (ast.List, ast.Tuple, ast.Set)):
+                for item in expr.elts:
+                    yield from url_calls(item, visited)
+            elif isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+                yield from url_calls(expr.left, visited)
+                yield from url_calls(expr.right, visited)
+            elif isinstance(expr, ast.IfExp):
+                yield from url_calls(expr.body, visited)
+                yield from url_calls(expr.orelse, visited)
+            elif isinstance(expr, ast.Starred):
+                yield from url_calls(expr.value, visited)
+
+        def router_references(expr, visited=frozenset()):
+            if isinstance(expr, ast.Name) and expr.id in bindings and expr.id not in visited:
+                for value in bindings[expr.id]:
+                    yield from router_references(value, visited | {expr.id})
+            elif isinstance(expr, ast.Attribute) and expr.attr == 'urls' and PY_name(expr.value) in routers:
+                yield PY_name(expr.value)
+            else:
+                for child in ast.iter_child_nodes(expr):
+                    yield from router_references(child, visited)
+
+        routed_routers = set()
+        for node in (call for expr in url_expressions for call in url_calls(expr)):
+            if len(node.args) < 2:
                 continue
             route = node.args[0].value if isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str) else '{dynamic}'
             full = prefix + route
@@ -125,6 +211,7 @@ def entries(B):
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     walk_urls(PY.module_file(B, arg.value), full, depth + 1)
                 elif isinstance(arg, ast.Attribute) and arg.attr == 'urls' and PY_name(arg.value) in routers:
+                    routed_routers.add(PY_name(arg.value))
                     for rp, vs, ln in routers[PY_name(arg.value)]:
                         viewset(full + (rp + '/' if rp else ''), vs, fi, ln)
                 elif isinstance(arg, (ast.Name, ast.Attribute)):
@@ -135,11 +222,13 @@ def entries(B):
                 continue
             for fid, verb, text, wraps in resolve(target, fi):
                 add('/' + full, fid, verb, text, wraps, owner_fi=fi, line=node.lineno)
-        # routers registered but included elsewhere
+        # A router export is an entry only when urlpatterns exposes its URLs.
+        exposed_routers = {name for expr in url_expressions for name in router_references(expr)}
         for rname, regs in routers.items():
+            if rname not in exposed_routers or rname in routed_routers:
+                continue
             for rp, vs, ln in regs:
-                if not any(e[1].endswith(rp + '/') for e in B.entries[-50:]):
-                    viewset('/' + prefix + (rp + '/' if rp else ''), vs, fi, ln)
+                viewset('/' + prefix + (rp + '/' if rp else ''), vs, fi, ln)
 
     def viewset(base, vs_node, fi, line):
         name = PY_name(vs_node)

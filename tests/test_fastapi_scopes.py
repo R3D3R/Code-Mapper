@@ -24,6 +24,7 @@ class FastAPIScopeTests(unittest.TestCase):
         data = self.scan({
             'private.py': 'from fastapi import APIRouter, Depends\nrouter = APIRouter(prefix="/private", dependencies=[Depends(current_user)])\n@router.get("/view")\ndef private(): return "one"\n',
             'public.py': 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/public")\n@router.get("/view")\ndef public(): return "two"\n',
+            'main.py': 'from fastapi import FastAPI\nfrom private import router as private\nfrom public import router as public\napp = FastAPI()\napp.include_router(private)\napp.include_router(public)\n',
         })
         entries = {e[1]: e for e in data['entries']}
         self.assertEqual(set(entries), {'/private/view', '/public/view'})
@@ -34,10 +35,10 @@ class FastAPIScopeTests(unittest.TestCase):
         decorators = ['@public.get("/shared")', '@private.get("/shared")']
         for order in (decorators, decorators[::-1]):
             with self.subTest(order=order):
-                data = self.scan({'main.py': 'from fastapi import APIRouter, Security\n'
+                data = self.scan({'main.py': 'from fastapi import APIRouter, FastAPI, Security\n'
                     'public = APIRouter(prefix="/public")\n'
                     'private = APIRouter(prefix="/private", dependencies=[Security(check, scopes=["admin"])])\n'
-                    + '\n'.join(order) + '\ndef shared(): return {}\n'})
+                    + '\n'.join(order) + '\ndef shared(): return {}\napp = FastAPI()\napp.include_router(public)\napp.include_router(private)\n'})
                 entries = {e[1]: e for e in data['entries']}
                 self.assertNotIn('admin', entries['/public/shared'][7])
                 self.assertIn('admin', entries['/private/shared'][7])
@@ -52,9 +53,9 @@ class FastAPIScopeTests(unittest.TestCase):
                       '@private.get("/shared", dependencies=[Security(check, scopes=["admin"])])']
         for order in (decorators, decorators[::-1]):
             with self.subTest(order=order):
-                data = self.scan({'main.py': 'from fastapi import APIRouter, Depends, Security\n'
+                data = self.scan({'main.py': 'from fastapi import APIRouter, FastAPI, Depends, Security\n'
                     'public = APIRouter(prefix="/public")\nprivate = APIRouter(prefix="/private")\n'
-                    + '\n'.join(order) + '\ndef shared(user=Depends(current_user)): return {}\n'})
+                    + '\n'.join(order) + '\ndef shared(user=Depends(current_user)): return {}\napp = FastAPI()\napp.include_router(public)\napp.include_router(private)\n'})
                 entries = {e[1]: e for e in data['entries']}
                 self.assertNotIn('admin', entries['/public/shared'][7])
                 self.assertIn('admin', entries['/private/shared'][7])
@@ -82,7 +83,7 @@ class FastAPIScopeTests(unittest.TestCase):
         data = self.scan({
             'utilities/__init__.py': '',
             'utilities/router.py': 'from fastapi import APIRouter\nclass CustomRouter(APIRouter):\n def __init__(self, **kwargs):\n  kwargs.setdefault("route_class", CustomRoute)\n  super().__init__(**kwargs)\n',
-            'api.py': 'from outer.server.utilities.router import CustomRouter\nrouter: CustomRouter = CustomRouter(prefix="/flows")\n@router.post("/")\ndef create(): return {}\n',
+            'api.py': 'from fastapi import FastAPI\nfrom outer.server.utilities.router import CustomRouter\nrouter: CustomRouter = CustomRouter(prefix="/flows")\n@router.post("/")\ndef create(): return {}\napp = FastAPI()\napp.include_router(router)\n',
         })
         self.assertEqual([e[1] for e in data['entries']], ['/flows/'])
 
@@ -99,6 +100,16 @@ class FastAPIScopeTests(unittest.TestCase):
         })
         self.assertEqual(data['entries'][0][1], '/')
         self.assertIn('URL prefix unresolved', data['entries'][0][10])
+
+    def test_unmounted_or_literal_false_router_is_not_an_entry(self):
+        data = self.scan({'main.py':
+            'from fastapi import FastAPI, APIRouter\napp = FastAPI()\n'
+            'orphan = APIRouter(prefix="/orphan")\n@orphan.get("/secret")\ndef secret(): return 1\n'
+            'dead = APIRouter(prefix="/dead")\n@dead.get("/secret")\ndef dead_secret(): return 2\n'
+            'if False:\n app.include_router(dead, prefix="/never")\n'
+            'if False:\n @app.get("/also-dead")\n def also_dead(): return 4\n'
+            '@app.get("/live")\ndef live(): return 3\n'})
+        self.assertEqual([e[1] for e in data['entries']], ['/live'])
 
 
 if __name__ == '__main__':

@@ -7,9 +7,12 @@ import fnmatch
 import importlib
 import json
 import os
+import stat
 import posixpath
 import re
+import secrets
 import subprocess
+import tempfile
 import threading
 
 from . import includes as INC
@@ -237,6 +240,11 @@ def source_files(root, opts):
             rel = os.path.relpath(p, root).replace(os.sep, '/')
             if os.path.islink(p) or excluded(rel) or matches(rel, files):
                 continue
+            try:
+                if not stat.S_ISREG(os.stat(p, follow_symlinks=False).st_mode):
+                    continue
+            except OSError:
+                continue
             all_files.append(rel)
     return all_files
 
@@ -408,6 +416,8 @@ def run(root, opts):
             if record.get('err'):
                 B.limits.append('C parse failure in ' + record['p'] + ': ' + record['err'])
         records += c_records
+        c_records = None
+        record = None
     if 'php' in merged:
         import shutil
         if not shutil.which('php'):
@@ -447,7 +457,10 @@ def run(root, opts):
             except OSError:
                 pass
 
+    record_count = len(records)
     m = Model(B.root, records, files, fidx, merged)
+    m.records = None  # The graph keeps the indexed facts; raw extractor records are no longer needed.
+    records = None
     B.m = m
     B.files, B.fidx = files, fidx
     mods = []
@@ -494,7 +507,7 @@ def run(root, opts):
         for path_expr in expressions:
             for target, guessed in INC.resolve_all(path_expr, files[m.F[owner][1]][0], ev, fidx,
                                                    php_paths if lang == 'php' else [f[0] for f in files if f[3] == lang],
-                                                   B.include_fallback, B.include_aliases, lang):
+                                                   B.include_fallback, B.include_aliases, lang, B.root):
                 guessed = int(target >= 0 and (guessed or len(expressions) > 1))
                 targets[target] = min(targets.get(target, guessed), guessed)
         # Keep the original expression and unresolved alternatives available to Search.
@@ -629,6 +642,10 @@ def run(root, opts):
     CHECKS, fn_diff = GEN.checks(B, parse_errors, INCLUDES, fl)
     CHECKS += B.checks_extra
     CHECKS += [['Known-answer: ' + n, int(bool(ok)), 1, 'Expected from reading the code; recomputed on every build.'] for n, ok in B.kat]
+    fl.release_intermediates()
+    m.FACTS = None  # Output tables and checks already retain the extracted facts they need.
+    m._override_cache.clear()
+    m._descendant_cache.clear()
 
     # ------------------------------------------------------------ lanes (profile data)
     LANES, unresolved_steps = [], []
@@ -694,7 +711,7 @@ def run(root, opts):
         'texts': texts, 'ref': ref, 'keyFns': key_fns, 'keyHooks': key_hooks, 'redirectHooks': redir_hooks, 'extra': B.extra,
         'totals': collections.OrderedDict([
             ('Files', len(files)), ('Lines', sum(r[2] for r in files if r[3] not in ('minjs',))),
-            ('Functions & methods', len(m.F) - len(records)), ('Classes', len(m.classes)), ('Call edges', sum(len(c) // 2 for c in m.C)),
+            ('Functions & methods', len(m.F) - record_count), ('Classes', len(m.classes)), ('Call edges', sum(len(c) // 2 for c in m.C)),
             ('Include edges', sum(len(i) // 2 for i in I) + sum(len(i) // 2 for i in IG)), ('Dispatcher edges', sum(len(x) // 2 for x in B.X)),
             ('Hooks & events', len(m.HOOKS)), ('Entry points', len(B.entries)), ('Input reads', sum(len(s) for s in m.S)),
             ('Security-relevant calls', sum(len(k) for k in m.K)), ('JS sink sites', len(JSK)), ('Source → sink data flows', len(fl.FLOW_OUT)),
@@ -703,40 +720,102 @@ def run(root, opts):
     DATA['totals'] = {k: v for k, v in DATA['totals'].items() if v or k in ('Files', 'Functions & methods', 'Entry points')}
     from .authorization_wire import pack as pack_authorization
     payload = dict(DATA, auth=pack_authorization(auth))
-    data_json = json.dumps(payload, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
-    for secret in {B.root, os.path.dirname(B.root), os.path.expanduser('~')} - {'', '/'}:
-        if secret and len(secret) > 3 and secret in data_json:
-            where = []
-            for path, _group, lines, _language in files:
-                if lines < 200000:
-                    with open(os.path.join(B.root, path), encoding='utf-8', errors='replace') as handle:
-                        if secret in handle.read():
-                            where.append(path)
-                if len(where) == 5:
-                    break
-            raise SystemExit('refusing to write: an absolute local path (' + secret + ') would leak into the map. It appears in: '
-                             + (', '.join(where) or 'unknown') + '. Remove it or leave those paths out with --exclude.')
     with open(TEMPLATE, encoding='utf-8') as h:
         html = h.read()
     engine_path = os.path.join(BASE, 'viewer', 'authorization.js')
     with open(engine_path, encoding='utf-8') as h:
         html = html.replace('/*__AUTH_ENGINE__*/', h.read())
     out = opts.get('out') or os.path.join(os.getcwd(), re.sub(r'[^\w.-]+', '-', name) + (('-' + B.version) if B.version else '') + '-code-map.html')
-    size = _write_report(out, html, data_json)
+    secrets = {B.root, os.path.dirname(B.root), os.path.expanduser('~')} - {'', '/'}
+    size = _write_report(out, html, payload, secrets, B.root, files)
     return {'out': out, 'size': size, 'totals': DATA['totals'], 'checks': CHECKS, 'unresolved_steps': unresolved_steps,
             'frameworks': frameworks, 'langs': langs, 'fn_diff': len(fn_diff), 'data': DATA if opts.get('return_data') else None}
 
 
-def _write_report(path, template, data_json):
-    """Avoid full-report copies and large temporary UTF-8 encoding allocations."""
+def _new_output_mode(directory):
+    """Read the effective create mode without exposing the private report temp file."""
+    for _ in range(5):
+        probe = os.path.join(directory, '.codemap-mode-' + secrets.token_hex(8))
+        try:
+            fd = os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        except FileExistsError:
+            continue
+        try:
+            return stat.S_IMODE(os.fstat(fd).st_mode)
+        finally:
+            os.close(fd)
+            os.unlink(probe)
+    raise FileExistsError('could not create a unique report mode probe')
+
+
+def _write_report(path, template, data, secrets=(), source_root=None, files=()):
+    """Stream JSON and replace the report only after the output passes path checks."""
     prefix, marker, suffix = template.partition('__DATA__')
     if not marker or '__DATA__' in suffix:
         raise ValueError('Viewer template must contain exactly one __DATA__ placeholder')
-    with open(path, 'w', encoding='utf-8') as handle:
-        for part in (prefix, data_json, suffix):
-            for start in range(0, len(part), 64 * 1024):
-                handle.write(part[start:start + 64 * 1024])
-    return len(prefix) + len(data_json) + len(suffix)
+    encoder = (json.JSONEncoder(separators=(',', ':'), ensure_ascii=False, allow_nan=False).iterencode(data)
+               if not isinstance(data, str) else (data,))
+    forbidden = [secret for secret in secrets if secret and len(secret) > 3]
+    overlap = max((len(secret) for secret in forbidden), default=1) - 1
+    temp_path = None
+    size, byte_size, carry = 0, 0, ''
+    direct = False
+    try:
+        try:
+            fd, temp_path = tempfile.mkstemp(prefix='.codemap-', suffix='.html',
+                                             dir=os.path.dirname(os.path.abspath(path)))
+        except PermissionError:
+            if not os.path.exists(path):
+                raise
+            direct = True
+            handle = open(path, 'w', encoding='utf-8')
+        else:
+            handle = os.fdopen(fd, 'w', encoding='utf-8')
+        with handle:
+            def emit(piece):
+                nonlocal size, byte_size
+                if handle.write(piece) != len(piece):
+                    raise OSError('incomplete report write')
+                size += len(piece)
+                if direct:
+                    byte_size += len(piece.encode('utf-8'))
+
+            for start in range(0, len(prefix), 64 * 1024):
+                emit(prefix[start:start + 64 * 1024])
+            for part in encoder:
+                for start in range(0, len(part), 64 * 1024):
+                    chunk = part[start:start + 64 * 1024]
+                    if not isinstance(data, str):
+                        chunk = chunk.replace('<', '\\u003c')
+                    probe = carry + chunk
+                    for secret in forbidden:
+                        if secret in probe:
+                            where = []
+                            for rel, _group, lines, _language in files:
+                                if lines < 200000:
+                                    with open(os.path.join(source_root, rel), encoding='utf-8', errors='replace') as src:
+                                        if secret in src.read():
+                                            where.append(rel)
+                                if len(where) == 5:
+                                    break
+                            raise SystemExit('refusing to write: an absolute local path (' + secret + ') would leak into the map. It appears in: '
+                                             + (', '.join(where) or 'unknown') + '. Remove it or leave those paths out with --exclude.')
+                    carry = probe[-overlap:] if overlap else ''
+                    emit(chunk)
+            for start in range(0, len(suffix), 64 * 1024):
+                emit(suffix[start:start + 64 * 1024])
+        if direct:
+            if os.stat(path).st_size != byte_size:
+                raise OSError('incomplete report write')
+            return size
+        mode = (stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path)
+                else _new_output_mode(os.path.dirname(os.path.abspath(path))))
+        os.chmod(temp_path, mode)
+        os.replace(temp_path, path)
+        return size
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
 
 
 def _step(B, label, anchor, unresolved, lang='php'):

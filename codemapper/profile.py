@@ -6,11 +6,29 @@ A profile may name another in "extends". Merging rules, applied parent first:
   * a dict value of null deletes that key.
 """
 import json
+import math
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROFILE_DIR = os.path.join(os.path.dirname(HERE), 'profiles')
 META_KEYS = {'name', 'description', 'detect', 'extends', '_replace', 'language'}
+
+
+def _reject_nonfinite(value):
+    """Reject JSON values that cannot be represented in a portable map."""
+    raise ValueError('non-finite JSON value is not supported: ' + value)
+
+
+def _finite_json(value):
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError('non-finite JSON value is not supported')
+    if isinstance(value, dict):
+        for item in value.values():
+            _finite_json(item)
+    elif isinstance(value, list):
+        for item in value:
+            _finite_json(item)
+    return value
 
 
 def available():
@@ -19,7 +37,7 @@ def available():
     for f in sorted(os.listdir(PROFILE_DIR)):
         if f.endswith('.json'):
             with open(os.path.join(PROFILE_DIR, f), encoding='utf-8') as h:
-                out[f[:-5]] = json.load(h)
+                out[f[:-5]] = _finite_json(json.load(h, parse_constant=_reject_nonfinite))
     return out
 
 
@@ -68,7 +86,7 @@ def resolve(name, profiles, seen=None):
 def load_extra(path):
     """Load a user-supplied profile overlay without applying inheritance."""
     with open(path, encoding='utf-8') as h:
-        return json.load(h)
+        return _finite_json(json.load(h, parse_constant=_reject_nonfinite))
 
 
 def discover(root, profiles, file_list, selected=()):

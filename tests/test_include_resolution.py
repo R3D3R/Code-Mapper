@@ -117,6 +117,85 @@ class IncludeResolutionTests(unittest.TestCase):
         includes.collect_defines(lambda _: text, ['app/index.php'], self.ev)
         self.assertNotIn('APP_ROOT', self.ev.consts)
 
+    def test_commented_and_quoted_defines_do_not_create_include_roots(self):
+        text = ('''<?php
+// define('ROOT', __DIR__ . '/fake/');
+/* define('ROOT', __DIR__ . '/other/'); */
+$example = "define('ROOT', __DIR__ . '/string/')";
+define('ROOT', __DIR__ . '/real/');
+''')
+        includes.collect_defines(lambda _: text, ['app/index.php'], self.ev)
+        self.assertEqual(self.ev.consts['ROOT'], '/app/real/')
+        self.files['app/real/target.php'] = len(self.files)
+        self.assertEqual(self.resolve("ROOT . 'target.php'", source_root='/tmp/project'),
+                         [('app/real/target.php', 0)])
+
+    def test_php_comment_ends_at_close_tag_and_method_define_is_not_global(self):
+        text = ("<?php // comment ?><?php "
+                "class X { static function define($n, $v) {} } "
+                "X::define('ROOT', __DIR__ . '/fake/'); "
+                "define('ROOT', __DIR__ . '/real/');")
+        includes.collect_defines(lambda _: text, ['app/index.php'], self.ev)
+        self.assertEqual(self.ev.consts['ROOT'], '/app/real/')
+
+    def test_define_call_and_constant_reference_keep_their_case(self):
+        text = "<?php DeFiNe('root', __DIR__ . '/real/');"
+        includes.collect_defines(lambda _: text, ['app/index.php'], self.ev)
+        self.files['app/real/target.php'] = len(self.files)
+        self.assertEqual(self.resolve("root . 'target.php'", source_root='/tmp/project'),
+                         [('app/real/target.php', 0)])
+        self.assertEqual(self.resolve("ROOT . 'target.php'", source_root='/tmp/project'),
+                         [('app/real/target.php', 1)])
+
+    def test_global_const_path_is_exact_and_preserves_physical_origin(self):
+        text = "<?php const /* path */ ROOT = __DIR__ . '/real/'; const OUTSIDE = '/foreign/';"
+        includes.collect_defines(lambda _: text, ['app/index.php'], self.ev)
+        self.files['app/real/target.php'] = len(self.files)
+        self.files['foreign/target.php'] = len(self.files)
+        self.assertEqual(self.resolve("ROOT . 'target.php'", source_root='/tmp/project'),
+                         [('app/real/target.php', 0)])
+        self.assertEqual(self.resolve("OUTSIDE . 'target.php'", source_root='/tmp/project'), [(None, 0)])
+
+    def test_namespace_operator_does_not_hide_global_const(self):
+        text = "<?php const ROOT = __DIR__ . '/real/'; namespace\\noop();"
+        includes.collect_defines(lambda _: text, ['app/index.php'], self.ev)
+        self.assertEqual(self.ev.consts['ROOT'], '/app/real/')
+
+    def test_class_namespaced_and_quoted_const_do_not_become_global(self):
+        sources = {
+            'app/index.php': ("<?php // const ROOT = __DIR__ . '/comment/';\n"
+                              "$example = \"const ROOT = __DIR__ . '/string/';\";\n"
+                              "const ROOT = __DIR__ . '/real/';"),
+            'app/class.php': "<?php class X { const ROOT = __DIR__ . '/class/'; }",
+            'app/namespaced.php': "<?php namespace App; const ROOT = __DIR__ . '/namespace/';",
+        }
+        includes.collect_defines(lambda rel: sources[rel], list(sources), self.ev)
+        self.assertEqual(self.ev.consts['ROOT'], '/app/real/')
+
+    def test_literal_absolute_path_is_not_scan_root_relative(self):
+        self.files['foreign/target.php'] = len(self.files)
+        self.assertEqual(self.resolve("'/foreign/target.php'", source_root='/tmp/project'), [(None, 0)])
+        self.assertEqual(self.resolve("dirname('/foreign/index.php') . '/target.php'",
+                                      source_root='/tmp/project'), [(None, 0)])
+        self.assertEqual(self.resolve("'/tmp/project/foreign/target.php'", source_root='/tmp/project'),
+                         [('foreign/target.php', 0)])
+        self.ev.funcs['plugin_dir_path'] = 'dir_of_arg'
+        for expression in ("plugin_dir_path('/foreign/index.php') . 'target.php'",
+                           "rtrim('/foreign/', '/') . '/target.php'",
+                           '"\\x2fforeign/target.php"',
+                           "'' . '/foreign/target.php'"):
+            with self.subTest(expression=expression):
+                self.assertEqual(self.resolve(expression, source_root='/tmp/project'), [(None, 0)])
+        self.files['other/target.php'] = len(self.files)
+        self.assertEqual(self.resolve("'/tmp/project/missing.php'", source_root='/tmp/project',
+                                      aliases={'missing.php': 'other/target.php'}, fallback_dirs=['other']),
+                         [(None, 0)])
+        self.assertEqual(self.resolve("'/tmp/project/foreign/target.php'", source_root='/tmp/project',
+                                      fallback_dirs=['other']), [('foreign/target.php', 0)])
+        self.ev = includes.Evaluator({'APP_ROOT': ''}, {}, {})
+        self.assertEqual(self.resolve("APP_ROOT . '/foreign/target.php'", source_root='/tmp/project'),
+                         [('foreign/target.php', 0)])
+
     def test_alternative_expansion_is_bounded_and_keeps_unknown(self):
         expression = " . ".join("($c%d ? 'a' : 'b')" % i for i in range(7))
         paths = self.ev.alternatives(expression, 'app', 'app/index.php')

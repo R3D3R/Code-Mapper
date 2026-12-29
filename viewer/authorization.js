@@ -65,6 +65,15 @@
   }
   const matches = (names, patterns, value) => names.has(value) || patterns.some(pattern => wildcard(pattern, value));
 
+  function sameFact(a, b, depth=0){
+    if (Object.is(a, b)) return true;
+    if (depth >= 16 || !a || !b || typeof a !== 'object' || typeof b !== 'object'
+        || Array.isArray(a) !== Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(key =>
+      Object.prototype.hasOwnProperty.call(b, key) && sameFact(a[key], b[key], depth + 1));
+  }
+
   function principal(rows, scope){
     if (!rows.length) throw new Error('Select at least one role or access profile.');
     scope = scope === undefined ? rows[0].scope : scope;
@@ -78,7 +87,7 @@
       for (const name of ['roles', 'permissions', 'denied', 'scopes']) for (const value of r[name] || []) p[name].add(value);
       for (const name of ['claims', 'context']) for (const [key, value] of Object.entries(r[name] || {})){
         // Conflicting supplied facts are unknown instead of depending on row order.
-        if (Object.prototype.hasOwnProperty.call(p[name], key) && p[name][key] !== value) p[name][key] = null;
+        if (Object.prototype.hasOwnProperty.call(p[name], key) && !sameFact(p[name][key], value)) p[name][key] = null;
         else p[name][key] = value;
       }
     }
@@ -205,7 +214,7 @@
         id = 'limits'; location = match[1]; label = 'Authorization analysis limit reached';
       } else if ((match = /^([^:]+): (Role declarations skipped oversized file|Unsupported role configuration|Dynamic or unsupported Symfony role hierarchy|Dynamic Moodle capability archetypes): (.+)$/.exec(message))){
         id = match[2].includes('oversized') ? 'limits' : 'gaps'; location = match[3]; label = match[1] + ': ' + match[2];
-      } else if (/^(Role catalogue exceeded |Authorization graph edge limit reached)|Role declaration scan reached its retained-source budget/.test(message)) id = 'limits';
+      } else if (/^(Role catalogue exceeded |Authorization graph edge limit reached|Authorization guard analysis skipped: )|Role declaration scan reached its retained-source budget/.test(message)) id = 'limits';
       else if (/^Role paths are static candidates /.test(message)) id = 'interpretation';
       else if (/^[^:]+: .*(?:runtime|deployed|deployment|database|object-dependent|application-defined|custom dependencies|custom decorators|custom voters|context hierarchy|group-based access)/i.test(message)) id = 'runtime';
       const source = /^(.*):(\d+)$/.exec(location);
@@ -219,6 +228,10 @@
   }
 
   function regionRequirements(auth, fid, line){
+    if (auth.guardCoverage && auth.guardCoverage.status === 'skipped'){
+      const reason = auth.guardCoverage.reason || 'Authorization guards were not analyzed';
+      return [{condition:{op:'unknown', value:reason, reason}, evidence:[]}];
+    }
     if (!Number.isFinite(line) || line < 1) return [];
     return ((auth.regions || {})[fid] || []).filter(r => line >= r.start && line <= r.end)
       .map(r => ({condition:r.condition || {op:'unknown'}, evidence:r.evidence || []}));
@@ -290,10 +303,18 @@
       if (out.explored++ >= opts.maxStates){ cut(out, 'Search-state limit reached'); break; }
       if (!canEvaluate(out, opts)) break;
       const state = queue[cursor++], base = outcome(state.entry, p, state, state.requirements, opts.context);
-      if (base.status === NO){ if (opts.includeDenied !== false && !append(base)) break; continue; }
       let candidates = opts.targetsOnly ? (targets.get(state.node) || []) : [null];
       if (opts.target !== undefined){
         candidates = state.node === opts.target ? [goal] : [];
+      }
+      if (base.status === NO){
+        if (opts.includeDenied !== false) for (const target of candidates){
+          if (!canEvaluate(out, opts)) break;
+          const reqs = state.requirements.concat(target ? regionRequirements(auth, state.node, target.line) : []);
+          if (!append(target ? outcome(state.entry, p, state, reqs, opts.context, target) : base)) break;
+        }
+        if (out.truncated && out.reasons.some(r => r === 'Result limit reached' || r === 'Authorization-evaluation limit reached')) break;
+        continue;
       }
       for (const target of candidates){
         if (!canEvaluate(out, opts)) break;

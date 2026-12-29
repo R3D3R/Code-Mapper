@@ -136,6 +136,27 @@ class CFlowTests(unittest.TestCase):
         facts = self.facts('void test(int choice, char *input) { char *value = "fixed"; switch(choice) { case 0: value = input; case 1: system(value); } }')
         self.assertIn('P|1', self.origins(facts))
 
+    def test_switch_break_prevents_cross_case_flow(self):
+        source = ('void test(int choice, char *input) { char *value = "fixed"; '
+                  'switch(choice) { case 0: value = input; break; '
+                  'case 1: system(value); break; } }')
+        self.assertNotIn('P|1', self.origins(self.facts(source)))
+        self.assertIn('P|1', self.origins(self.facts(source.replace('value = input; break;', 'value = input;'))))
+
+    def test_nested_loop_break_does_not_exit_switch(self):
+        source = ('void test(int choice, char *input) { char *value = "fixed"; '
+                  'switch(choice) { case 0: while (choice) { break; } value = input; '
+                  'case 1: system(value); break; } }')
+        self.assertIn('P|1', self.origins(self.facts(source)))
+
+    def test_conditional_switch_break_keeps_only_fallthrough_at_next_case(self):
+        source = ('void test(int choice, int stop, char *input) { char *value = "fixed"; '
+                  'switch(choice) { case 0: value = input; if (stop) break; '
+                  'case 1: system(value); break; } }')
+        self.assertIn('P|2', self.origins(self.facts(source)))
+        stopped = source.replace('if (stop) break;', 'break;')
+        self.assertNotIn('P|2', self.origins(self.facts(stopped)))
+
     def test_unresolved_pointers_remain_dynamic(self):
         facts = self.facts('void test(void (*unknown)(char *), char *input) { unknown(input); }')
         self.assertFalse(self.calls(facts))

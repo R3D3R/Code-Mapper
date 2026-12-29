@@ -66,16 +66,121 @@ def _join(a, b):
     return '/' + '/'.join(parts)
 
 
+def _source_views(src):
+    """Keep offsets while hiding comments and string contents from route matching."""
+    clean, code = list(src), list(src)
+
+    def hide(start, end, comment=False):
+        for pos in range(start, end):
+            if src[pos] != '\n':
+                code[pos] = ' '
+                if comment:
+                    clean[pos] = ' '
+
+    i = 0
+    while i < len(src):
+        if src.startswith('//', i):
+            end = src.find('\n', i)
+            end = len(src) if end < 0 else end
+            hide(i, end, True)
+        elif src.startswith('/*', i):
+            end = src.find('*/', i + 2)
+            end = len(src) if end < 0 else end + 2
+            hide(i, end, True)
+        elif src[i] in ('"', "'"):
+            quote = src[i]
+            run = 1
+            if quote == '"':
+                while i + run < len(src) and src[i + run] == '"':
+                    run += 1
+            if run >= 3:
+                marker = '"' * run
+                close = src.find(marker, i + run)
+                end = len(src) if close < 0 else close + run
+            else:
+                verbatim = quote == '"' and (src[i - 1:i] == '@' or src[i - 2:i] == '@$')
+                end = i + 1
+                while end < len(src):
+                    if src[end] == quote:
+                        if verbatim and src[end + 1:end + 2] == quote:
+                            end += 2
+                            continue
+                        end += 1
+                        break
+                    if not verbatim and src[end] == '\\':
+                        end += 2
+                    else:
+                        end += 1
+            hide(i, min(end, len(src)))
+        else:
+            i += 1
+            continue
+        i = end
+    return ''.join(clean), ''.join(code)
+
+
+def _preprocessor_views(src):
+    """Hide inactive C# regions and identify symbol-dependent route declarations."""
+    clean, code = _source_views(src)
+    visible, code_chars, definite = list(clean), list(code), list(code)
+    visibility, frames, state, offset = [True], [], True, 0
+
+    def both(left, right):
+        return False if left is False or right is False else True if left is True and right is True else None
+
+    def either(left, right):
+        return True if left is True or right is True else False if left is False and right is False else None
+
+    def negate(value):
+        return None if value is None else not value
+
+    for line in src.splitlines(keepends=True):
+        directive = re.match(r'^\s*#\s*(if|elif|else|endif)\b(.*)', code[offset:offset + len(line)])
+        if directive:
+            kind, expression = directive.group(1), directive.group(2).strip()
+            condition = True if expression == 'true' else False if expression == 'false' else None
+            if kind == 'if':
+                frames.append([state, condition])
+                state = both(state, condition)
+            elif frames and kind == 'elif':
+                parent, seen = frames[-1]
+                state = both(parent, both(negate(seen), condition))
+                frames[-1][1] = either(seen, condition)
+            elif frames and kind == 'else':
+                parent, seen = frames[-1]
+                state = both(parent, negate(seen))
+                frames[-1][1] = True
+            elif frames and kind == 'endif':
+                state = frames.pop()[0]
+        visibility.append(state)
+        if directive or state is False or state is None:
+            for position in range(offset, offset + len(line)):
+                if src[position] not in '\r\n':
+                    definite[position] = ' '
+                    if directive or state is False:
+                        code_chars[position] = ' '
+                        visible[position] = ' '
+        offset += len(line)
+    return ''.join(visible), ''.join(code_chars), ''.join(definite), visibility
+
+
 def entries(B):
     m = B.m
     # Keep file references scan-relative and derive URLs from application-local paths.
     srcs = {f[0]: B.local_path(f[0], 'cs') for f in B.files
             if f[3] == 'cs' and B.local_path(f[0], 'cs') is not None}
+    views = {}
+
+    def source_views(rel):
+        if rel not in views:
+            views[rel] = _preprocessor_views(B.read(rel))
+        return views[rel]
+
     global_auth = ''
     for rel, local in srcs.items():
         if local.endswith('.cs') and re.search(r'(^|/)(Program|Startup)\.cs$', local):
-            s = B.read(rel)
-            if re.search(r'FallbackPolicy\s*=|RequireAuthenticatedUser\(\)\s*\.Build\(\)|AuthorizeFilter\(|\.RequireAuthorization\(\)\s*;', s):
+            _, _, code, _ = source_views(rel)
+            if re.search(r'FallbackPolicy\s*=|RequireAuthenticatedUser\(\)\s*\.Build\(\)|AuthorizeFilter\(|\.RequireAuthorization\(\)\s*;', code):
                 global_auth = rel
     n = 0
     excl = re.compile(B.profiles['cs'].get('entry_exclude_regex') or r'$^')
@@ -83,6 +188,10 @@ def entries(B):
         rel = B.files[c[2]][0]
         local = B.local_path(rel, 'cs')
         if B.files[c[2]][3] != 'cs' or local is None or c[0] != 'class' or excl.search(local) or 'abstract' in ' '.join(c[10] or []):
+            continue
+        line_state = source_views(rel)[3]
+        class_state = line_state[c[3]] if c[3] < len(line_state) else None
+        if class_state is False:
             continue
         chain = [m.classes[x] for x in B.class_and_ancestors(ci)]
         base_names = ' '.join(x[1] + ' ' + x[5] for x in chain)
@@ -103,10 +212,19 @@ def entries(B):
             name = m.F[fid][0]
             if 'public' not in vis or 'static' in vis or name == c[1] or name.endswith('.get'):
                 continue
+            method_state = line_state[m.F[fid][2]] if m.F[fid][2] < len(line_state) else None
+            if method_state is False:
+                continue
+            conditional = class_state is None or method_state is None
+            entry_fid = -1 if conditional else fid
+            entry_owner = m.top_of.get(c[2], -1) if conditional else fid
+            availability = ' Route availability depends on an unresolved C# preprocessor condition.' if conditional else ''
             mattrs = [a for a in m.ATTRS[fid] if not a.startswith('param:')]
             if any(re.match(r'NonAction|NonHandler', a) for a in mattrs):
                 continue
             lvl, gate = _access(mattrs, cattrs, global_auth)
+            if conditional:
+                lvl, gate = 'public?', 'C# preprocessor condition unresolved'
             if is_page:
                 mm = re.match(r'On(Get|Post|Put|Delete|Patch)(\w*?)(Async)?$', name)
                 if not mm:
@@ -119,84 +237,113 @@ def entries(B):
                         if row[3]:
                             path = _join(path, row[3])
                 label = path + ('?handler=' + mm.group(2) if mm.group(2) else '')
-                B.add_entry('Razor Page handler', label, fid, '', lvl, gate_text=gate, owner=fid, line=m.F[fid][2], method=mm.group(1).upper(),
-                            note=(('Access: ' + gate) if gate else 'No [Authorize] on the page model; folder conventions (AuthorizeFolder) in Program.cs are not applied.') + _csrf(mattrs, cattrs),
+                B.add_entry('Razor Page handler', label, entry_fid, '', lvl, gate_text=gate, owner=entry_owner, line=m.F[fid][2], method=mm.group(1).upper(),
+                            note=(('Access: ' + gate) if gate else 'No [Authorize] on the page model; folder conventions (AuthorizeFolder) in Program.cs are not applied.') + _csrf(mattrs, cattrs) + availability,
                             route={'path': label, 'methods': mm.group(1).upper(), 'controller': c[1], 'attrs': mattrs + cattrs})
                 n += 1
                 continue
             if is_hub:
-                B.add_entry('SignalR hub method', c[1] + '.' + name, fid, '', lvl, gate_text=gate, owner=fid, line=m.F[fid][2], method='invoke',
-                            note=('Access: ' + gate) if gate else 'Callable by any connected client unless the hub endpoint requires authorization.',
+                B.add_entry('SignalR hub method', c[1] + '.' + name, entry_fid, '', lvl, gate_text=gate, owner=entry_owner, line=m.F[fid][2], method='invoke',
+                            note=(('Access: ' + gate) if gate else 'Callable by any connected client unless the hub endpoint requires authorization.') + availability,
                             route={'path': c[1] + '.' + name, 'controller': c[1], 'attrs': mattrs + cattrs})
                 n += 1
                 continue
             if is_grpc:
                 if 'override' not in vis:
                     continue
-                B.add_entry('gRPC method', c[1] + '/' + name, fid, '', lvl, gate_text=gate, owner=fid, line=m.F[fid][2], method='rpc',
-                            note=('Access: ' + gate) if gate else 'No [Authorize] on the service; check the endpoint mapping.', route={'path': c[1] + '/' + name, 'controller': c[1]})
+                B.add_entry('gRPC method', c[1] + '/' + name, entry_fid, '', lvl, gate_text=gate, owner=entry_owner, line=m.F[fid][2], method='rpc',
+                            note=(('Access: ' + gate) if gate else 'No [Authorize] on the service; check the endpoint mapping.') + availability, route={'path': c[1] + '/' + name, 'controller': c[1]})
                 n += 1
                 continue
-            verbs, tmpls = [], []
+            paired, bare_verbs, route_templates = [], [], []
             for a in mattrs:
                 am = re.match(r'(\w+)\s*(\(|$)', a)
                 if not am:
                     continue
                 k = am.group(1).lower()
                 if k in VERBS:
-                    verbs.append(VERBS[k] if k != 'acceptverbs' else ', '.join(re.findall(r'"(\w+)"', a)) or 'ANY')
+                    verb = VERBS[k] if k != 'acceptverbs' else ', '.join(re.findall(r'"(\w+)"', a)) or 'ANY'
                     if _tmpl(a) is not None and k != 'acceptverbs':
-                        tmpls.append(_tmpl(a))
+                        paired.append((_tmpl(a), verb))
+                    else:
+                        bare_verbs.append(verb)
                 elif k == 'route':
-                    tmpls.append(_tmpl(a) or '')
-            if not verbs:
+                    route_templates.append(_tmpl(a) or '')
+            if not paired and not bare_verbs:
                 vm = re.match(r'(Get|Post|Put|Delete|Patch)', name)
-                verbs = [vm.group(1).upper()] if vm and 'ApiController' in base_names and 'Controller' not in c[5].split('.')[-1] else ['ANY']
-            if prefix is None and not tmpls:
-                paths = ['/' + cname + '/' + re.sub(r'Async$', '', name)]
-            else:
-                paths = [_join(prefix, t) for t in (tmpls or [None])]
-            paths = [p.replace('[controller]', cname).replace('[action]', re.sub(r'Async$', '', name)) for p in paths]
-            for p in dict.fromkeys(paths):
-                B.add_entry('Controller action', p, fid, '', lvl, gate_text=gate, owner=fid, line=m.F[fid][2], method=', '.join(dict.fromkeys(verbs)),
-                            note=(('Access: ' + gate) if gate else 'No [Authorize] on the action or its controller; global filters are not applied.') + _csrf(mattrs, cattrs),
-                            route={'path': p, 'methods': ', '.join(dict.fromkeys(verbs)), 'controller': c[1], 'attrs': mattrs + cattrs})
+                bare_verbs = [vm.group(1).upper()] if vm and 'ApiController' in base_names and 'Controller' not in c[5].split('.')[-1] else ['ANY']
+            pairs = paired + [(t, verb) for t in route_templates for verb in (bare_verbs or ['ANY'])]
+            if not route_templates:
+                pairs += [(None, verb) for verb in bare_verbs]
+            for template, verb in dict.fromkeys(pairs):
+                p = ('/' + cname + '/' + re.sub(r'Async$', '', name)) if template is None and prefix is None else _join(prefix, template)
+                p = p.replace('[controller]', cname).replace('[action]', re.sub(r'Async$', '', name))
+                B.add_entry('Controller action', p, entry_fid, '', lvl, gate_text=gate, owner=entry_owner, line=m.F[fid][2], method=verb,
+                            note=(('Access: ' + gate) if gate else 'No [Authorize] on the action or its controller; global filters are not applied.') + _csrf(mattrs, cattrs) + availability,
+                            route={'path': p, 'methods': verb, 'controller': c[1], 'attrs': mattrs + cattrs})
                 n += 1
     # minimal APIs
     for rel, local in srcs.items():
         if not local.endswith('.cs') or excl.search(local):
             continue
-        s = B.read(rel)
+        raw = B.read(rel)
+        if '.Map' not in raw:
+            continue
+        s, code, _, line_state = source_views(rel)
         if '.Map' not in s:
             continue
         groups = {}
         for gm in re.finditer(r'(?:var\s+)?(\w+)\s*=\s*(\w+)\.MapGroup\(\s*"([^"]*)"\s*\)([^;]*);', s):
-            groups[gm.group(1)] = (groups.get(gm.group(2), ('', ''))[0].rstrip('/') + '/' + gm.group(3).strip('/'), gm.group(4) + groups.get(gm.group(2), ('', ''))[1])
+            if code[gm.start()] == ' ':
+                continue
+            parent_prefix, parent_chain, parent_state = groups.get(gm.group(2), ('', '', True))
+            group_line = s.count('\n', 0, gm.start()) + 1
+            own_state = line_state[group_line]
+            group_state = False if parent_state is False or own_state is False else None if parent_state is None or own_state is None else True
+            groups[gm.group(1)] = (parent_prefix.rstrip('/') + '/' + gm.group(3).strip('/'),
+                                   gm.group(4) + parent_chain, group_state)
         fi = B.fidx[rel]
         for mm in re.finditer(r'(\w+)\.Map(Get|Post|Put|Delete|Patch|Methods|Fallback)\(\s*(?:"([^"]*)"\s*,)?', s):
+            if code[mm.start()] == ' ':
+                continue
             var, verb, path = mm.group(1), mm.group(2), mm.group(3) or ''
             k, depth = mm.end(), 1
             while k < len(s) and depth:
-                depth += {'(': 1, ')': -1}.get(s[k], 0)
+                depth += {'(': 1, ')': -1}.get(code[k], 0)
                 k += 1
-            tail = s[k:s.find(';', k)] if s.find(';', k) > 0 else ''
+            tail_end = code.find(';', k)
+            tail = s[k:tail_end] if tail_end >= 0 else ''
             handler = s[mm.end():k - 1].strip()
             line = s.count('\n', 0, mm.start()) + 1
-            prefix, gtail = groups.get(var, ('', ''))
+            prefix, gtail, group_state = groups.get(var, ('', '', True))
+            if group_state is False:
+                continue
             full = '/' + '/'.join(x.strip('/') for x in (prefix, path) if x.strip('/'))
             fid = -1
             hm = re.match(r'^([\w.]+)$', handler)
             if hm:
                 name = hm.group(1).split('.')[-1]
-                cands = m.meth_by['cs'].get(name.lower(), [])
+                cands = [i for i in m.meth_by['cs'].get(name.lower(), []) if m.F[i][0] == name]
                 fid = cands[0] if len(cands) == 1 else -1
-            if fid < 0:
-                fid = next((i for i, f in enumerate(m.F) if f[1] == fi and f[2] <= line <= f[3] and f[0] != '(top-level)'), m.top_of.get(fi, -1))
+            handler_state = True
+            if fid >= 0:
+                handler_rel = B.files[m.F[fid][1]][0]
+                handler_lines = source_views(handler_rel)[3]
+                handler_line = m.F[fid][2]
+                handler_state = handler_lines[handler_line] if handler_line < len(handler_lines) else None
+                if handler_state is False:
+                    fid = -1
+            conditional = line_state[line] is None or group_state is None or handler_state is None
+            if conditional:
+                fid = -1
             chain = tail + ' ' + gtail
             lvl, gate = ('public', 'AllowAnonymous()') if 'AllowAnonymous' in chain else (('perm', 'RequireAuthorization(' + (re.search(r'RequireAuthorization\(([^)]*)\)', chain).group(1)) + ')') if re.search(r'RequireAuthorization\(\s*"', chain) else ('login', 'RequireAuthorization()') if 'RequireAuthorization' in chain else (('login', 'fallback policy (' + global_auth + ')') if global_auth else ('public?', '')))
+            if conditional:
+                lvl, gate = 'public?', 'C# preprocessor condition unresolved'
             verb_l = 'ANY' if verb in ('Methods', 'Fallback') else verb.upper()
             B.add_entry('Minimal API endpoint', full, fid, handler[:80], lvl, gate_text=gate, owner=m.top_of.get(fi, -1), line=line, method=verb_l,
-                        note=('Access: ' + gate) if gate else 'No RequireAuthorization() on the endpoint or its group.', route={'path': full, 'methods': verb_l, 'controller': handler[:80], 'file': rel, 'line': line})
+                        note=(('Access: ' + gate) if gate else 'No RequireAuthorization() on the endpoint or its group.') + (' Handler not linked: inline, conditional or ambiguous callback.' if fid < 0 else '') + (' Route availability depends on an unresolved C# preprocessor condition.' if conditional else ''),
+                        route={'path': full, 'methods': verb_l, 'controller': handler[:80], 'file': rel, 'line': line})
             n += 1
     # Web Forms, handlers, web services
     for f in B.files:

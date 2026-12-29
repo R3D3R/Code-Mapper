@@ -1,0 +1,850 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-29",
+  "branch": "dev",
+  "verification_scope": "Static source maps, role-search and viewer checks; no project runtime or deployed authorization test.",
+  "mapper_code_sha256": "7c055e42b69d90cb6c8a9cb2e5ae73cc27ccc4a26f0a5c6c3a5ae949ec5e004b",
+  "matrix_summary_sha256": "b01555cd4a7801385172664d7e84e6f0811c679af36dce9d16712c410b65870b",
+  "limits": {
+    "scan_seconds": 300,
+    "check_seconds": 120,
+    "scanner_address_space_mib": 3072,
+    "node_old_space_mib": 1024,
+    "map_mib": 128
+  },
+  "max_concurrent_scans": 2,
+  "regression_suite": {
+    "venv_tests_passed": 379,
+    "venv_fixture_maps_passed": 10,
+    "stdlib_tests_passed": 379,
+    "stdlib_expected_skips": 67,
+    "stdlib_fixture_maps_passed": 9,
+    "python_3_8_syntax_files_passed": 78
+  },
+  "matrix": [
+    {
+      "id": "aspnet",
+      "framework": "aspnet",
+      "project": "nopCommerce",
+      "version": "release-5.00.2",
+      "source": {
+        "commit": "733689f62f43d743f73774bcc804962c2535d835",
+        "archive_sha256": "b044f7cae52163756979a8e6a673275c075728d0e279ff127a71fa152c68b50f",
+        "public_ref": "https://github.com/nopSolutions/nopCommerce/tree/733689f62f43d743f73774bcc804962c2535d835",
+        "subdirectory": "src"
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests",
+          "Tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 30.072,
+        "scan_peak_rss_bytes": 391995392,
+        "map_bytes": 19317539,
+        "map_sha256": "0ed771ca7fbcca7b9800817e02fe120d4f95ad9623b67bf6c873edb17e92237c",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "3cb6eec51a91517edb273254027d1b1f422d63fc1c638264a98a18185066571c",
+        "role_report_sha256": "776f9adb225707bb562ddd04b3700d3e14da0371dc431304b8c6934f93efd0c9"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "0ed771ca7fbcca7b9800817e02fe120d4f95ad9623b67bf6c873edb17e92237c",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "8a41edaa5935976584bfe71deb11b6b43919af877a2b06c82638b9081416e149"
+      }
+    },
+    {
+      "id": "cakephp",
+      "framework": "cakephp",
+      "project": "MISP",
+      "version": "v3.0.2",
+      "source": {
+        "commit": "316ebb14cc6af5c1dff134f94196f765f4d83c21",
+        "archive_sha256": "1246494cc8525a6b36c69f05951cdf2ac3af2417f77305526eccf7eefcc4525e",
+        "public_ref": "https://github.com/MISP/MISP/tree/316ebb14cc6af5c1dff134f94196f765f4d83c21",
+        "subdirectory": "app"
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 64.788,
+        "scan_peak_rss_bytes": 635457536,
+        "map_bytes": 42111725,
+        "map_sha256": "3f5744b77604d98925a78ab02c751b6a5eed24fefb54c95c1d97fee139134fc4",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles",
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "3bb3120b8f8172627e0f51d816a574fc056e7f8f962b746b868664299ede0804",
+        "role_report_sha256": "6609ebe676c723ff6eee51653ac4fda4af718ae1d60abb7f4c6058143965e7fb"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "3f5744b77604d98925a78ab02c751b6a5eed24fefb54c95c1d97fee139134fc4",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "bf7ca6f2759bf381cac5efe41f9c6d70328b8ba8572e6aa4c3a3ce5269766b12"
+      }
+    },
+    {
+      "id": "codeigniter",
+      "framework": "codeigniter",
+      "project": "Open Source Point of Sale",
+      "version": "3.4.1",
+      "source": {
+        "commit": "5f395d987b02562092b838073cb2e23a22d2bca4",
+        "archive_sha256": "c3964991a8d4246deabb5b1779a9e5d81599c4b1b0f7b2d643283361a252060b",
+        "public_ref": "https://github.com/opensourcepos/opensourcepos/tree/5f395d987b02562092b838073cb2e23a22d2bca4",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 5.427,
+        "scan_peak_rss_bytes": 103182336,
+        "map_bytes": 2423957,
+        "map_sha256": "4f4a98f30ad5c5fb845a8c0412d87542bfb964f6363d877b0df7c69960c6783b",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "f2adbfb3d39865bb68f4329cda3aa4bf36cde14446a46cb5bcfe6e1cec7eb938",
+        "role_report_sha256": "32e852f69836a98ba90d0e20e58969fc248d65b57d29d6950bee7352b6069d58"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "4f4a98f30ad5c5fb845a8c0412d87542bfb964f6363d877b0df7c69960c6783b",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "faa52343a9b229378ffd12aad20f7b4771826a3c1d6f598f51f0e33ff32fc701"
+      }
+    },
+    {
+      "id": "django",
+      "framework": "django",
+      "project": "Saleor",
+      "version": "3.23.56",
+      "source": {
+        "commit": "db84d73a152c7e6f6a38af9ca80217ed0d3b63a4",
+        "archive_sha256": "a50bf30fac7e17ca1298466df202ae9b3d3a81ec882038746a96faa568cd35c5",
+        "public_ref": "https://github.com/saleor/saleor/tree/db84d73a152c7e6f6a38af9ca80217ed0d3b63a4",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 156.462,
+        "scan_peak_rss_bytes": 612085760,
+        "map_bytes": 33773988,
+        "map_sha256": "9af9d73f10a3127fc5942104dc3b8e058c2d6c60ddad46bdcad9c834b029f910",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "2faf9aef51e883eab7d7cbf7955e6e4b0da4b2192b0f718e02c1e5b3e8dc636e",
+        "role_report_sha256": "2930577416409629b535a5809a8a03a7e9d52813a79034ee8ed21b997a86ec58"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "9af9d73f10a3127fc5942104dc3b8e058c2d6c60ddad46bdcad9c834b029f910",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "c74dc29a165f6598c167e79f9ec69a457d1a450c9f5323afd2e741c3cbc9fa8f"
+      }
+    },
+    {
+      "id": "drupal",
+      "framework": "drupal",
+      "project": "Drupal",
+      "version": "11.4.4",
+      "source": {
+        "commit": "1eabaf9ecfc3d2308a12e9146d84bb51bcf0d48b",
+        "archive_sha256": "18c15d11d5cf3bf63492c71994b80ec5d1bf1cf0f28c33ba5b1cf9b653cc972e",
+        "public_ref": "https://github.com/drupal/drupal/tree/1eabaf9ecfc3d2308a12e9146d84bb51bcf0d48b",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests",
+          "Tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 48.81,
+        "scan_peak_rss_bytes": 584294400,
+        "map_bytes": 28367352,
+        "map_sha256": "bf35ae3130a9d2bcd22336fd71b49ab89b0d5e197124995f612eeaf0b32dacbe",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 5,
+        "report_sha256": "451472bff9211bf094b2fc56b8e560d7517ff96e8b8c6699b4eecef7a809810d",
+        "role_report_sha256": "f3aecbdc4cf70a2914434aa8dd59c21dab8c551589b4213f0da202c7ff178811"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "bf35ae3130a9d2bcd22336fd71b49ab89b0d5e197124995f612eeaf0b32dacbe",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "33a8cfab297fe49f921398b564634c2d8ac404ac674cc0be48cc789f776bfe3b"
+      }
+    },
+    {
+      "id": "fastapi",
+      "framework": "fastapi",
+      "project": "Prefect server",
+      "version": "3.4.0",
+      "source": {
+        "commit": "c80e444246c8805f1dfb684267e0d88dbfcc8d38",
+        "archive_sha256": "fdb941080f9ceff6c7e7d8e44260666bef61f4606aaec95a48cbaeba95fd56af",
+        "public_ref": "https://github.com/PrefectHQ/prefect/tree/c80e444246c8805f1dfb684267e0d88dbfcc8d38",
+        "subdirectory": "src/prefect/server"
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 8.081,
+        "scan_peak_rss_bytes": 70729728,
+        "map_bytes": 1793046,
+        "map_sha256": "ad3b94a99bcfa0703e4a2222c3046cbcd6cae2b73d7417bb0c1c4c0b2de75ed4",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "73fc0dd0b273b149dd4448210716d63654efda80060579b1d7aa1a6c21205840",
+        "role_report_sha256": "c3eef39b7878f6a5deafb1319a8ff3c27c1f1ef5b5f6d9b956126d4541d3974b"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "ad3b94a99bcfa0703e4a2222c3046cbcd6cae2b73d7417bb0c1c4c0b2de75ed4",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "fd8a25a181aa5cf52e27065be5f771fa6985a46eb49fad0879058702cb1c2bd7"
+      }
+    },
+    {
+      "id": "flask",
+      "framework": "flask",
+      "project": "pgAdmin 4",
+      "version": "REL-9_11",
+      "source": {
+        "commit": "dc801e362ebde7fe59ecf77eaaab740fe7452cc5",
+        "archive_sha256": "f2e676e8d732de6d86894e99572d8d9e2ee294aaa15fb97dba830e5ff0ffa7ed",
+        "public_ref": "https://github.com/pgadmin-org/pgadmin4/tree/dc801e362ebde7fe59ecf77eaaab740fe7452cc5",
+        "subdirectory": "web"
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 33.531,
+        "scan_peak_rss_bytes": 193200128,
+        "map_bytes": 9157091,
+        "map_sha256": "f0fbc8fc41a0fb178f76ba4347f8b481d5b13663cfa68cf54437f55373de81d9",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "3c87bba46996aeaea0354936eba2dc8353bce5e65bf71eaab1659619c3b8b085",
+        "role_report_sha256": "a23fa93ffe5bdc9f59d6903fa629c478e36a7fbb0e511eccd7b2c6ef2a71d6d4"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "f0fbc8fc41a0fb178f76ba4347f8b481d5b13663cfa68cf54437f55373de81d9",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "2c285c7f1df84925034d66981f3428781878693900cb382f85e48f8d220e96b2"
+      }
+    },
+    {
+      "id": "joomla",
+      "framework": "joomla",
+      "project": "Joomla",
+      "version": "6.2.2",
+      "source": {
+        "commit": "c4e28fad1c78313343759b8af2d656706f8ed026",
+        "archive_sha256": "49beefcac951378217fb3996ad0c6e1ac130ab6ebefdfcac4e5f7fe78008f26d",
+        "public_ref": "https://github.com/joomla/joomla-cms/tree/c4e28fad1c78313343759b8af2d656706f8ed026",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests",
+          "Tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "checked",
+        "scan_seconds": 34.482,
+        "scan_peak_rss_bytes": 391499776,
+        "map_bytes": 23179262,
+        "map_sha256": "45ce8e78f6ab433c8bf50345cc485ec834a8a2b70997f7cbe360ff8518e2563c",
+        "roles_status": "checked",
+        "role_finding_codes": [],
+        "known_answer_count": 4,
+        "report_sha256": "417a27bd838793c8ab359044a2e416d6bd74690ef8d66707d77bbdc87e31c541",
+        "role_report_sha256": "fa139355424880ba147a0f28e8b5a25c0939aa316c472dce0dd9f5dbb2a3cb12"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "45ce8e78f6ab433c8bf50345cc485ec834a8a2b70997f7cbe360ff8518e2563c",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "15a8a8c70aeb0a44c9fe9b462dc294410366e83ca64f4934cbfcae57dc5f59f0"
+      }
+    },
+    {
+      "id": "laravel",
+      "framework": "laravel",
+      "project": "Bagisto",
+      "version": "v2.5.3",
+      "source": {
+        "commit": "6e21ae466be86e2517c55890804c9f1608e5a8a2",
+        "archive_sha256": "26282ec6973f8c828c12782c4a761e2e85fff1b3ab15d0cf4f6082428afeda4d",
+        "public_ref": "https://github.com/bagisto/bagisto/tree/6e21ae466be86e2517c55890804c9f1608e5a8a2",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 24.314,
+        "scan_peak_rss_bytes": 324005888,
+        "map_bytes": 7415902,
+        "map_sha256": "99991c0c46c7221c0ca769c3e46a3557e8788be1be4bb6caaf5bb66a3c7f3ed5",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles",
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "4ac003a79208e2fc9ff819cf3490e94bdd09b27a3bbf7241790758a36adfd759",
+        "role_report_sha256": "f60e219f754f446782c732b0cc9ff12e92664a4f0ce1880f3fb838abfe26ee91"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "99991c0c46c7221c0ca769c3e46a3557e8788be1be4bb6caaf5bb66a3c7f3ed5",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "4e14456b0e55e411a0d055d8dd549bbfc5de2fe8c991fc66738024dbf56d60c4"
+      }
+    },
+    {
+      "id": "magento",
+      "framework": "magento",
+      "project": "Magento Open Source",
+      "version": "2.4.8",
+      "source": {
+        "commit": "94b8544e82fd84d1443060cddb5481b7fd462de2",
+        "archive_sha256": "5599f510520cba6bec42641d08e93aa130477d7cd20133ba6f30267e339c1d94",
+        "public_ref": "https://github.com/magento/magento2/tree/94b8544e82fd84d1443060cddb5481b7fd462de2",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "dev/tests",
+          "tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 145.038,
+        "scan_peak_rss_bytes": 1737052160,
+        "map_bytes": 83601234,
+        "map_sha256": "216752f737f24f71695476c67830c9964cb5971f77666f4b7ce169d2b1fc2c1c",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles",
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "7c43e2854b5a45b099f3433c1cf5af15470f67305e7e017f5419a46ea23cf5f7",
+        "role_report_sha256": "51d5c46492d2b141e9c3a7ea60793f6c42d8fe420bbd3725ab6461d0cfe65d0f"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "216752f737f24f71695476c67830c9964cb5971f77666f4b7ce169d2b1fc2c1c",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "b7feab343096da9f8f5469d504e9524b582f6a36f6e4c9b4141b9e4de308e70e"
+      }
+    },
+    {
+      "id": "mediawiki",
+      "framework": "mediawiki",
+      "project": "MediaWiki",
+      "version": "1.45.0",
+      "source": {
+        "commit": "99b4a221a98c0ac1531c3f4e31248562833dbc82",
+        "archive_sha256": "1d929451e83198ca2f1ebd5bfaa91615f8bffe2a9c9b4e46e5c74080bd4434a0",
+        "public_ref": "https://github.com/wikimedia/mediawiki/tree/99b4a221a98c0ac1531c3f4e31248562833dbc82",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests",
+          "Tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 71.005,
+        "scan_peak_rss_bytes": 674885632,
+        "map_bytes": 37410765,
+        "map_sha256": "3fce33dd29d0022a1bc911a79e1e5d20bda14b793ab66cfa5b085016bcf656e2",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "3dab4b2b46421c9d6e7c66d435ca426ea2407667152c8e6c028ca2ef6c9960c7",
+        "role_report_sha256": "71b35e3edb68d53147e6f007a8b625e13f1794893b01eaf32d126232d7f256fe"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "3fce33dd29d0022a1bc911a79e1e5d20bda14b793ab66cfa5b085016bcf656e2",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "5082c07a68cbb65bf2a6e9808db6d815de8396ad332496c4d758420e402aa6bd"
+      }
+    },
+    {
+      "id": "opencart",
+      "framework": "opencart",
+      "project": "OpenCart",
+      "version": "4.1.0.3",
+      "source": {
+        "commit": "2c4efa4d95d29a510f59037b2a302f8e2a229e4a",
+        "archive_sha256": "4932d09d7df130dcb109ee9abd2bb8687929c84c757a7606d0a9cd1a6827f860",
+        "public_ref": "https://github.com/opencart/opencart/tree/2c4efa4d95d29a510f59037b2a302f8e2a229e4a",
+        "subdirectory": "upload"
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 62.136,
+        "scan_peak_rss_bytes": 840540160,
+        "map_bytes": 12423096,
+        "map_sha256": "a51858bbf9a4af233ae77603fc169fbd034fdc9c22efb356f5e82be1ee35ae54",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "3d409653261ad70ea81d86090750399c56a9cb9ca2df0fe1c8280b866f72b0dc",
+        "role_report_sha256": "43c414ad1251876149b23f62288ef4393a934e75c946bff83b12f02d1ba9e7d9"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "a51858bbf9a4af233ae77603fc169fbd034fdc9c22efb356f5e82be1ee35ae54",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "6506d42498bec34b22df30366a1ae77038d7b850676a2dc90d093f124c0c803c"
+      }
+    },
+    {
+      "id": "phpbb",
+      "framework": "phpbb",
+      "project": "phpBB",
+      "version": "release-3.3.17",
+      "source": {
+        "commit": "3508484fdc18cd97eeab229da830055c79fcc59e",
+        "archive_sha256": "44676ccaf4b177ec0b92b8e56c351206c6a77bd5cc3abcbe9065c40803962faf",
+        "public_ref": "https://github.com/phpbb/phpbb/tree/3508484fdc18cd97eeab229da830055c79fcc59e",
+        "subdirectory": "phpBB"
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests",
+          "Tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "checked",
+        "scan_seconds": 18.249,
+        "scan_peak_rss_bytes": 210370560,
+        "map_bytes": 8021904,
+        "map_sha256": "b03534372d7c274e5864404ecfb87594f79f5c347fed33ef2cf8c87e27877dc7",
+        "roles_status": "checked",
+        "role_finding_codes": [],
+        "known_answer_count": 0,
+        "report_sha256": "fe445f3c67aedcdf613e271c587259d035e29e27d201001d8fdd3b8fb09f30fb",
+        "role_report_sha256": "c5de4bd4601854d958d03a3ccabafe70a7411582fc93c2a3356d55640de11475"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "b03534372d7c274e5864404ecfb87594f79f5c347fed33ef2cf8c87e27877dc7",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "7031f7c039725fb56fa8baa1a1a97a96fb78de19d8a54f2e2cd6eaf62f8769ca"
+      }
+    },
+    {
+      "id": "prestashop",
+      "framework": "prestashop",
+      "project": "PrestaShop",
+      "version": "9.0.0",
+      "source": {
+        "commit": "f9a73d1b8567ba5b921a095b1be62c9a6b872ea8",
+        "archive_sha256": "84c81280051520d586592cfa999f36222843e3e92d4bb7a5f0a88d7e7d6b8554",
+        "public_ref": "https://github.com/PrestaShop/PrestaShop/tree/f9a73d1b8567ba5b921a095b1be62c9a6b872ea8",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests",
+          "Tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 37.743,
+        "scan_peak_rss_bytes": 467947520,
+        "map_bytes": 23488452,
+        "map_sha256": "9787d03eab4ac3080036a36e5baa93da85ef61a15095c76f15039c3af778e105",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "e4747988ab331e89ac425b86806357106fc8ae4b7fd1567a3011a61e9a9bec81",
+        "role_report_sha256": "c6317f47920818198dd95892c9d5fda7b9bb2c3997ac94f37342ad9db0513d79"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "9787d03eab4ac3080036a36e5baa93da85ef61a15095c76f15039c3af778e105",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "e33775f1dfc6a62d2c2e6f1c18f28422c049654806edabd862bc33866895f505"
+      }
+    },
+    {
+      "id": "symfony",
+      "framework": "symfony",
+      "project": "wallabag",
+      "version": "2.6.17",
+      "source": {
+        "commit": "c6f3d81c1641331f9c580ffa55edfc6224e521e3",
+        "archive_sha256": "af72069f7814a1574158606e42be0a9cb1a09f47b4d8cb9351b8c2e1dbf37e93",
+        "public_ref": "https://github.com/wallabag/wallabag/tree/c6f3d81c1641331f9c580ffa55edfc6224e521e3",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "tests",
+          "Tests",
+          "**/tests",
+          "**/Tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "checked",
+        "scan_seconds": 1.568,
+        "scan_peak_rss_bytes": 66564096,
+        "map_bytes": 1027021,
+        "map_sha256": "7a9255eb21774cc1b130ec048363d7e2541b426f5b95cad1260d692237783d66",
+        "roles_status": "checked",
+        "role_finding_codes": [],
+        "known_answer_count": 0,
+        "report_sha256": "10c0029ddbaf0bab6ca261eb2d62f86dde67895fc04338e1b7e879210ba4d52b",
+        "role_report_sha256": "aa356f52c5c2ab5dcd9cea8edabed21e5d89f9b9aff151c99d71a3492fca1145"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "7a9255eb21774cc1b130ec048363d7e2541b426f5b95cad1260d692237783d66",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "0dad0958f20f0dc5801f2beb22f37cb1ad6ab33bb5780c456c8b66ef41cd1cc9"
+      }
+    },
+    {
+      "id": "symfony-large",
+      "framework": "symfony",
+      "project": "Sylius",
+      "version": "v2.1.0",
+      "source": {
+        "commit": "a5a816f9f1fcb5abd2d42b27801656aa2ae9bf0d",
+        "archive_sha256": "d83a43df8e4dd1d6a0a4cc4fe672b626d059b4c92ceff85061e331df74987755",
+        "public_ref": "https://github.com/Sylius/Sylius/tree/a5a816f9f1fcb5abd2d42b27801656aa2ae9bf0d",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [
+          "features",
+          "src/Sylius/Abstraction/StateMachine/tests",
+          "src/Sylius/Behat",
+          "src/Sylius/Bundle/ApiBundle/Behat",
+          "src/Sylius/Bundle/ApiBundle/Tests",
+          "src/Sylius/Bundle/ApiBundle/spec",
+          "src/Sylius/Bundle/CurrencyBundle/tests",
+          "src/Sylius/Bundle/InventoryBundle/tests",
+          "src/Sylius/Bundle/LocaleBundle/tests",
+          "src/Sylius/Bundle/MoneyBundle/tests",
+          "src/Sylius/Bundle/ProductBundle/tests",
+          "src/Sylius/Bundle/ReviewBundle/tests",
+          "src/Sylius/Component/Addressing/tests",
+          "src/Sylius/Component/Attribute/tests",
+          "src/Sylius/Component/Channel/tests",
+          "src/Sylius/Component/Core/Test",
+          "src/Sylius/Component/Core/tests",
+          "src/Sylius/Component/Currency/tests",
+          "src/Sylius/Component/Customer/tests",
+          "src/Sylius/Component/Inventory/tests",
+          "src/Sylius/Component/Locale/tests",
+          "src/Sylius/Component/Order/tests",
+          "src/Sylius/Component/Payment/tests",
+          "src/Sylius/Component/Product/tests",
+          "src/Sylius/Component/Promotion/tests",
+          "src/Sylius/Component/Review/tests",
+          "src/Sylius/Component/Shipping/tests",
+          "src/Sylius/Component/Taxation/tests",
+          "src/Sylius/Component/Taxonomy/tests",
+          "src/Sylius/Component/User/tests"
+        ],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 6.58,
+        "scan_peak_rss_bytes": 138833920,
+        "map_bytes": 3554999,
+        "map_sha256": "9fe04d63fa5673f6f68048ecfacac7833fd44e3c4c0f95d0b50fb325122ee648",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "dd0c2684a09c12ec2f65574642356ab0c86e5fd4278a38d9f2e47e3f3cc3ea0b",
+        "role_report_sha256": "33a133d1d51173f038d5cca0ffd5d04da36a8220ec5ae6e34730eb32505f13a9"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "9fe04d63fa5673f6f68048ecfacac7833fd44e3c4c0f95d0b50fb325122ee648",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "f2e8e6a5a0c5d6895862cbe7ab7a3f848f86fed04aa97f78abc1dbb2c4aed9cf"
+      }
+    },
+    {
+      "id": "yii",
+      "framework": "yii",
+      "project": "HumHub",
+      "version": "v1.19.6",
+      "source": {
+        "commit": "52e49dbab8b0bffd2c32f33b68967f446381e1ee",
+        "archive_sha256": "fd41b961b08e90a7e2f4f140b8ed801750502a979a317194a08374622c2f94f4",
+        "public_ref": "https://github.com/humhub/humhub/tree/52e49dbab8b0bffd2c32f33b68967f446381e1ee",
+        "subdirectory": ""
+      },
+      "requested_exclusions": {
+        "paths": [],
+        "folders": [],
+        "files": []
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 20.907,
+        "scan_peak_rss_bytes": 295464960,
+        "map_bytes": 10100010,
+        "map_sha256": "bd97518dc3c65c6aea56fb79d29698ef4436c126a8af4ba2230edb3c458b6259",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "a2bfd1db1c2936aca49e16d210f3a3515f19037563defaa1b59c1806ed54af81",
+        "role_report_sha256": "091e868f7cd05bc79ea7da84d1c4f7f9618c17c7ea5e893c9e7109799f172ebe"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "bd97518dc3c65c6aea56fb79d29698ef4436c126a8af4ba2230edb3c458b6259",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "cb25949df6f856d0aaabbc860ecc41d32d988a2cf7a8d73178121f809bb9acd3"
+      }
+    }
+  ],
+  "additional_samples": [
+    {
+      "id": "wordpress-verified-auto",
+      "source": {
+        "name": "WordPress 7.2 local source",
+        "source_id": "wordpress-7.2",
+        "tree_sha256": "cb99d3317a4ed1eb5781bc51313fc1ef3eac898d1507bd25b7d9af24a7a8b27c",
+        "tree_regular_files": 4127,
+        "auto_detected": true
+      },
+      "result": {
+        "status": "checked",
+        "scan_seconds": 61.339,
+        "scan_peak_rss_bytes": 506208256,
+        "map_bytes": 34700260,
+        "map_sha256": "88175d15793c81e16c8c13114801b6f59ab5321371ed15af2bd07a52d82f1b63",
+        "roles_status": "checked",
+        "role_finding_codes": [],
+        "known_answer_count": 4,
+        "report_sha256": "cf751c18f5e88d4102cbfda405fb006a1e1227aac5d7d4d1b49235946f0e88e4",
+        "role_report_sha256": "6ec044b09b26645925fc2720371bb1ffb21732b64621ff26f03e2d1d173b3efb"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "88175d15793c81e16c8c13114801b6f59ab5321371ed15af2bd07a52d82f1b63",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "6d5af588febd0a03877da48ab6cdb6e02ac18da7ad78857c6f5bc57b78ac652b"
+      }
+    },
+    {
+      "id": "moodle-verified",
+      "source": {
+        "name": "Moodle v5.2.3",
+        "commit": "344232c15336c71b80f9aca8359ce0e0a9f3d116",
+        "archive_sha256": "ad2d1d4200551531b18e5996bb49730aa9d1e5bbadfa5b86233d48d29470b40a",
+        "requested_exclusions": {
+          "folders": [
+            "tests",
+            "**/tests",
+            "**/Tests"
+          ],
+          "paths": [],
+          "files": []
+        }
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 236.848,
+        "scan_peak_rss_bytes": 2719887360,
+        "map_bytes": 129077671,
+        "map_sha256": "38c4ac12559020103c795769bc7c5fb3fed349e3983a5475028ad96ce94e629f",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "analysis-coverage-truncated"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "486a1723e07d7eb92297d3f74f2f6211c495e6b0d3f2deddef6f63d606f8f77e",
+        "role_report_sha256": "1ff4643f26c914b2cf23041eb44fe83db26bf5bd1ba53430c943985d29e80483"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "38c4ac12559020103c795769bc7c5fb3fed349e3983a5475028ad96ce94e629f",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "6fec6db9f091c4d348a86c8185886df15e6e21da60f56e66a18e1da3d53efdcd"
+      }
+    },
+    {
+      "id": "c-kernel-verified",
+      "source": {
+        "name": "Fedora kernel 7.2.13-100.fc43.x86_64 scripts",
+        "source_id": "kernel-7.2.13-100.fc43.x86_64-scripts",
+        "tree_sha256": "70f2c4015678ddd8a161f96a246d6a7f41c861a8f873a1cef05788178c49e0b9",
+        "tree_regular_files": 694,
+        "selected_c_header_files": 123,
+        "selected_python_files": 98
+      },
+      "result": {
+        "status": "partial",
+        "scan_seconds": 9.934,
+        "scan_peak_rss_bytes": 54980608,
+        "map_bytes": 1309279,
+        "map_sha256": "de2d2af9b7ce215324bbcdd3b9f07e3cea6a6742e2e3e19ff050a098c98986fc",
+        "roles_status": "partial",
+        "role_finding_codes": [
+          "no-declared-roles"
+        ],
+        "known_answer_count": 0,
+        "report_sha256": "e95e12159db4173b5a826c7ed371b0f9715ac3937e0dcf797eeabd808236a30a",
+        "role_report_sha256": "f2cfab02d61aad28e56ecff0145869629ebb1183a57e1cf2ed2741d691fcd46c"
+      },
+      "browser": {
+        "status": "hash_bound_pass",
+        "map_sha256": "de2d2af9b7ce215324bbcdd3b9f07e3cea6a6742e2e3e19ff050a098c98986fc",
+        "initial_ok": true,
+        "roles_ok": true,
+        "report_sha256": "026ff489658592e5975d11e6fd33eafa2a43799a9d76e0d5db7a330ea806e4ca"
+      }
+    }
+  ],
+  "source_tree_hash_method": "SHA-256 over sorted regular files: 4-byte big-endian relative UTF-8 path length, path bytes, 8-byte big-endian file size, then file bytes; symlinks and other special entries excluded.",
+  "tools": {
+    "python": "3.14.10",
+    "php": "8.4.28",
+    "node": "22.22.2",
+    "chromium": "158.0.8127.88"
+  }
+}

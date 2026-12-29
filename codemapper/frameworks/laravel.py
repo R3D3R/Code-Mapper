@@ -48,31 +48,83 @@ def _level(mws):
     return 'public?'
 
 
-def _groups(src):
+def _source_views(src):
+    """Preserve offsets while hiding PHP comments and strings from route matching."""
+    clean, code = list(src), list(src)
+
+    def hide(start, end, comment=False):
+        for pos in range(start, end):
+            if src[pos] != '\n':
+                code[pos] = ' '
+                if comment:
+                    clean[pos] = ' '
+
+    i = 0
+    while i < len(src):
+        if src.startswith('//', i) or (src[i] == '#' and src[i + 1:i + 2] != '['):
+            end = src.find('\n', i)
+            end = len(src) if end < 0 else end
+            php_close = src.find('?>', i)
+            if 0 <= php_close < end:
+                end = php_close
+            hide(i, end, True)
+        elif src.startswith('/*', i):
+            end = src.find('*/', i + 2)
+            end = len(src) if end < 0 else end + 2
+            hide(i, end, True)
+        elif src[i] in ('"', "'", '`'):
+            quote = src[i]
+            end = i + 1
+            while end < len(src):
+                if src[end] == '\\':
+                    end += 2
+                elif src[end] == quote:
+                    end += 1
+                    break
+                else:
+                    end += 1
+            hide(i, min(end, len(src)))
+        elif src.startswith('<<<', i):
+            marker = re.match(r"<<<[ \t]*(['\"]?)([A-Za-z_]\w*)\1", src[i:])
+            if marker:
+                close = re.search(r'(?m)^[ \t]*' + re.escape(marker.group(2)) + r'\s*;?[ \t]*$', src[i + marker.end():])
+                end = i + marker.end() + close.end() if close else len(src)
+                hide(i, end)
+            else:
+                i += 1
+                continue
+        else:
+            i += 1
+            continue
+        i = end
+    return ''.join(clean), ''.join(code)
+
+
+def _groups(src, code):
     """[(start, end, prefix, middleware list, controller)] for every route group block in a routes file."""
     out = []
-    for mm in re.finditer(r'->group\(\s*(?:static\s+)?(?:function\s*\([^)]*\)\s*(?:use\s*\([^)]*\)\s*)?\{|fn\s*\([^)]*\)\s*=>)|Route::group\(', src):
+    for mm in re.finditer(r'->group\(\s*(?:static\s+)?(?:function\s*\([^)]*\)\s*(?:use\s*\([^)]*\)\s*)?\{|fn\s*\([^)]*\)\s*=>)|Route::group\(', code):
         st = mm.start()
         # the chain before ->group(
-        k = src.rfind(';', 0, st)
-        k2 = src.rfind('}', 0, st)
+        k = code.rfind(';', 0, st)
+        k2 = code.rfind('}', 0, st)
         head = src[max(k, k2) + 1:mm.end()]
         attrs_txt = head
         if mm.group(0).startswith('Route::group('):
             args = _args(src, mm.end()) or []
             attrs_txt = args[0] if args else ''
-            body_start = src.find('{', mm.end() + len(attrs_txt))
+            body_start = code.find('{', mm.end() + len(attrs_txt))
         else:
             body_start = mm.end() - 1 if src[mm.end() - 1] == '{' else mm.end()
         depth, j = 0, body_start
-        if src[body_start:body_start + 1] == '{':
+        if code[body_start:body_start + 1] == '{':
             while j < len(src):
-                depth += {'{': 1, '}': -1}.get(src[j], 0)
+                depth += {'{': 1, '}': -1}.get(code[j], 0)
                 if depth == 0:
                     break
                 j += 1
         else:
-            j = src.find(');', body_start)
+            j = code.find(');', body_start)
         prefix = re.search(r"""prefix\(\s*['"]([^'"]*)['"]""", attrs_txt) or re.search(r"""['"]prefix['"]\s*=>\s*['"]([^'"]*)['"]""", attrs_txt)
         ctrl = re.search(r'controller\(\s*\\?([\w\\]+)::class', attrs_txt)
         out.append((body_start, j, prefix.group(1) if prefix else '', _mw(attrs_txt), ctrl.group(1) if ctrl else ''))
@@ -110,17 +162,17 @@ def entries(B):
         local = B.local_path(rel)
         if local is None or not (local.startswith('routes/') and local.endswith('.php')) or rel not in B.fidx:
             continue
-        src = B.read(rel)
+        src, code = _source_views(B.read(rel))
         fi = B.fidx[rel]
-        groups = _groups(src)
+        groups = _groups(src, code)
         file_mw = ['web'] if rel.endswith('web.php') else (['api'] if rel.endswith('api.php') else [])
         file_prefix = 'api' if rel.endswith('api.php') else ''
-        for mm in re.finditer(r'Route::(' + '|'.join(VERBS) + r')\(', src):
+        for mm in re.finditer(r'Route::(' + '|'.join(VERBS) + r')\(', code):
             verb = mm.group(1)
             args = _args(src, mm.end()) or []
             if not args:
                 continue
-            end = src.find(';', mm.end())
+            end = code.find(';', mm.end())
             tail = src[mm.end():end if end > 0 else len(src)]
             pos = mm.start()
             encl = [g for g in groups if g[0] <= pos <= g[1]]
@@ -151,7 +203,7 @@ def entries(B):
                     t = m.resolve_method(ci, act) if ci >= 0 else None
                     targets.append((-1 if t is None else t, mv, full + suf, (cm.group(1) if cm else handler) + '@' + act, ci))
             elif verb in ('view', 'redirect'):
-                targets.append((m.top_of.get(fi, -1), meths, full, verb + ' ' + handler[:60], -1))
+                targets.append((-1, meths, full, verb + ' ' + handler[:60], -1))
             else:
                 h = handler.strip()
                 cm = re.match(r'\[\s*\\?([\w\\]+)::class\s*,\s*[\'"](\w+)[\'"]\s*\]', h) or re.match(r"""['"]\\?([\w\\]+)@(\w+)['"]""", h)
@@ -169,7 +221,7 @@ def entries(B):
                     t = m.resolve_method(ci, _lit(h)) if ci >= 0 else None
                     targets.append((-1 if t is None else t, meths, full, ctrl_grp + '@' + _lit(h), ci))
                 else:
-                    targets.append((m.top_of.get(fi, -1), meths, full, 'closure in ' + rel, -1))
+                    targets.append((-1, meths, full, 'closure in ' + rel, -1))
             for t, mv, p, txt, ci in targets:
                 mw2 = list(mws)
                 if ci >= 0 and t >= 0:

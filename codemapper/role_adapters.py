@@ -554,10 +554,16 @@ class Collector:
                 self.add(kwargs.get('name'), _strings(kwargs.get('permissions', [])), path=path, line=node.lineno)
 
     def roles_aspnet(self):
+        self.aspnet_custom_default = False
+        self.aspnet_custom_fallback = False
         for path, source in self.sources.items():
             if not path.endswith('.cs'):
                 continue
             text = _clean(source)
+            if re.search(r'\b(?:DefaultPolicy\s*(?:\?\?=|=)|SetDefaultPolicy\s*\()', text):
+                self.aspnet_custom_default = True
+            if re.search(r'\b(?:FallbackPolicy\s*(?:\?\?=|=)|SetFallbackPolicy\s*\()', text):
+                self.aspnet_custom_fallback = True
             for _, args, pos, _ in _calls(text, ['IdentityRole', 'RequireRole']):
                 for arg in args:
                     name = _literal(arg)
@@ -570,11 +576,15 @@ class Collector:
                 for method, params, _, _ in _calls(args[1], ['RequireRole', 'RequireAuthenticatedUser', 'RequireClaim', 'RequireAssertion']):
                     values = [_literal(x) for x in params]
                     if method.lower() == 'requirerole':
-                        requirements.append(combine('any', [atom('role', v) for v in values if isinstance(v, str)]))
+                        roles = [atom('role', v) for v in values if isinstance(v, str)]
+                        requirements.append(combine('any', roles) if roles else atom('unknown', 'Unresolved ASP.NET policy roles'))
                     elif method.lower() == 'requireauthenticateduser':
                         requirements.append(atom('authenticated'))
                     else:
                         requirements.append(atom('context', 'ASP.NET ' + method + ': ' + ', '.join(params)))
+                known = {'requirerole', 'requireauthenticateduser', 'requireclaim', 'requireassertion'}
+                if any(method.lower() not in known for method in re.findall(r'\.\s*(\w+)\s*\(', args[1])):
+                    requirements.append(atom('unknown', 'Additional ASP.NET policy requirements'))
                 self.policies[_literal(args[0])] = combine('all', requirements) if requirements else atom('unknown', 'Unresolved ASP.NET policy body')
         self.limits.append('ASP.NET custom handlers, authentication schemes, fallback policies and claims transformations can add runtime requirements.')
 
@@ -889,30 +899,40 @@ class Collector:
                 if (name not in ('Authorize', 'AuthorizeAttribute', 'AllowAnonymous', 'AllowAnonymousAttribute')
                         and re.search(r'Authoriz|Permission|Access|Authenticat|Policy', name)):
                     custom.append(atom('unknown', 'Custom ASP.NET authorization attribute: ' + name))
-            if re.search(r'\bAllowAnonymous\b', text):
+            if re.search(r'\bAllowAnonymous(?:Attribute)?\b', text):
                 # AllowAnonymous bypasses standard authorization, not arbitrary custom filters.
                 return combine('all', custom) if custom else atom('true')
             requirements = []
+            default_required = bool(re.search(r'\bAuthorize(?:Attribute)?\b(?!\s*\()', text))
             for _, args, _, _ in _calls(text, ['Authorize', 'AuthorizeAttribute', 'RequireAuthorization']):
                 if not args or args == ['']:
-                    requirements.append(atom('authenticated'))
+                    default_required = True
+                    continue
                 # Named roles, policies and schemes on one attribute all apply.
+                selects_policy = False
                 for arg in filter(None, args):
                     named = re.fullmatch(r'(\w+)\s*=\s*(.*)', arg, re.S)
                     key, value = (named[1], _literal(named[2])) if named else ('Policy', _literal(arg))
                     if key == 'Roles' and isinstance(value, str):
+                        selects_policy = True
                         requirements.append(combine('any', [atom('role', n.strip()) for n in value.split(',') if n.strip()]))
                     elif key == 'Policy' and isinstance(value, str):
+                        selects_policy = True
                         requirements.append(self.policies.get(value, atom('unknown', 'ASP.NET policy: ' + value)))
                     elif key == 'AuthenticationSchemes' and isinstance(value, str):
                         requirements.append(atom('context', 'ASP.NET authentication schemes: ' + value))
                     else:
+                        selects_policy = True
                         requirements.append(atom('unknown', 'Unresolved ASP.NET authorization arguments'))
+                if not selects_policy:
+                    default_required = True
+            if default_required:
+                requirements.append(atom('unknown', 'ASP.NET custom DefaultPolicy') if self.aspnet_custom_default else atom('authenticated'))
             if requirements:
-                return combine('all', [atom('authenticated')] + requirements + custom)
-            if re.search(r'\bAuthorize(?:Attribute)?\b', text):
-                standard = atom('authenticated') if 'fallback' not in text else atom('unknown', 'ASP.NET global/fallback policy')
-                return combine('all', [standard] + custom)
+                return combine('all', requirements + custom)
+            if (self.aspnet_custom_fallback or re.search(r'\bfallback(?:/global)? (?:authorization )?policy\b', text, re.I)
+                    or 'fallback/global authorization policy' in text):
+                return combine('all', [atom('unknown', 'ASP.NET custom FallbackPolicy or global authorization policy')] + custom)
             if custom:
                 return combine('all', custom)
         if framework in ('django', 'flask', 'fastapi'):

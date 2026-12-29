@@ -9,8 +9,12 @@ parameters are linked to the sinks they reach (through further calls and hooks),
 source is followed to the sinks it reaches.
 """
 import collections
+from bisect import bisect_right
+import re
 import sys
 import threading
+
+from .includes import _php_code_views
 
 FLOW_SKIP = {'Weak randomness', 'Weak hash', 'Session handling'}
 CAP_CAT, CAP_ALL, CAP_FN = 25, 160, 400  # Reach caps per category/parameter, then output cap per reading function.
@@ -39,18 +43,16 @@ class Flows:
             for name, line, k, args in m.FACTS[i].get('ca', []):
                 d[(name, line, k)] = {idx: tdict(t) for idx, t in args}
             self.CAIDX.append(d)
-        self.CALLEE = []
+        self.SITE_CALLEE = []  # Resolved targets by source line, excluding references and overrides.
+        self.RESOLVED_SITES = {}
+        self._php_order = {}
+        self._php_source = None
         for u in range(len(F)):
-            d = collections.defaultdict(list)
-            # Alternative C definitions need build/link information before forming a flow.
-            edges = (m.C[u],) if m.lang(u) == 'c' else (m.C[u], m.Q[u])
-            for lst in edges:
-                for j in range(0, len(lst), 2):
-                    v = lst[j]
-                    name = F[v][0] if m.lang(u) == 'c' else F[v][0].lower()
-                    if v not in d[name]:
-                        d[name].append(v)
-            self.CALLEE.append(d)
+            d = collections.defaultdict(set)
+            for v, line, kind in m.CALL_SITES[u]:
+                if kind == 'call' or (kind == 'probable' and m.lang(u) != 'c'):
+                    d[line].add(v)
+            self.SITE_CALLEE.append(d)
         self.OVR = []
         for u in range(len(F)):
             d = collections.defaultdict(list)
@@ -77,11 +79,94 @@ class Flows:
         self.REACH, self.RIN = {}, set()  # Parameter-to-sink summaries and their active recursion set.
         self.FLOWS = {}
 
-    def callees(self, u, name):
-        n = name.split('::')[-1].lstrip('->').split('.')[-1]
-        if self.LANG[u] != 'c':
-            n = n.lower()
-        return self.CALLEE[u].get(n, [])
+    def _php_method_order(self, u, short, line, rows):
+        """Align PHP method facts (start order) with taint calls (completion order)."""
+        if len(rows) < 2:
+            return rows
+        fi = self.m.F[u][1]
+        key = (fi, short.lower(), line)
+        if key in self._php_order:
+            order = self._php_order[key]
+            return [rows[i] for i in order] if order is not None and len(order) == len(rows) else None
+        if self._php_source is None or self._php_source[0] != fi:
+            rel = self.m.files[fi][0]
+            code, _ = _php_code_views(self.m.read(rel))
+            newlines = [pos for pos, char in enumerate(code) if char == '\n']
+            stack, closes = [], {}
+            for pos, char in enumerate(code):
+                if char == '(':
+                    stack.append(pos)
+                elif char == ')' and stack:
+                    closes[stack.pop()] = pos
+            self._php_source = (fi, code, newlines, closes)
+        _, code, newlines, closes = self._php_source
+        pattern = re.compile(r'(?:\?->|->)\s*(' + re.escape(short) + r')\s*\(', re.I)
+        calls = [(match.end() - 1, match.start(1)) for match in pattern.finditer(code)
+                 if bisect_right(newlines, match.start(1)) + 1 == line]
+        if len(calls) != len(rows) or any(open_pos not in closes for open_pos, _ in calls):
+            self._php_order[key] = None
+            return None
+        order = tuple(sorted(range(len(calls)), key=lambda i: closes[calls[i][0]]))
+        self._php_order[key] = order
+        return [rows[i] for i in order]
+
+    def callees(self, u, name, line, occurrence):
+        """Resolve one argument/return site without borrowing another call on the same line."""
+        key = (u, name, line, occurrence)
+        if key in self.RESOLVED_SITES:
+            return self.RESOLVED_SITES[key]
+        site = self.SITE_CALLEE[u].get(line, set())
+        if not site:
+            return []
+        lang = self.LANG[u]
+        short = name.split('::')[-1].lstrip('->').split('.')[-1]
+
+        def matches(v):
+            actual = self.m.F[v][0]
+            if lang == 'py' and actual == '__init__':
+                ci = self.m.F[v][4]
+                return ci >= 0 and self.m.classes[ci][1] == short
+            return actual == short if lang in ('c', 'py', 'cs') else actual.lower() == short.lower()
+
+        candidates = []
+        if name.startswith('->'):
+            rows = [row for row in self.m.FACTS[u].get('m', [])
+                    if row[2] == line and row[0].lower() == short.lower()]
+            if lang == 'php':
+                rows = self._php_method_order(u, short, line, rows)
+            if rows is not None and 1 <= occurrence <= len(rows):
+                row = rows[occurrence - 1]
+                myc = self.m.F[u][4]
+                typed = [myc] if row[1] in ('$this', 'self', 'this') and myc >= 0 else self.m.recv_types(u, row[3])
+                candidates = [v for t in typed if (v := self.m.resolve_method(t, short)) is not None]
+                if not candidates:
+                    unique = self.m.meth_by[lang].get(short.lower(), [])
+                    if lang in ('py', 'cs'):
+                        unique = [v for v in unique if self.m.F[v][0] == short]
+                    candidates = unique if len(unique) == 1 else []
+        elif '::' in name:
+            rows = [row for row in self.m.FACTS[u].get('s', [])
+                    if row[2] == line and row[1].lower() == short.lower()]
+            if 1 <= occurrence <= len(rows):
+                cname = rows[occurrence - 1][0]
+                myc = self.m.F[u][4]
+                if cname.lower() in ('self', 'static'):
+                    ci = myc
+                elif cname.lower() == 'parent' and myc >= 0:
+                    ci = self.m.PARENT[myc]
+                else:
+                    ci = self.m.class_index(cname, self.m.F[u][1])
+                target = self.m.resolve_method(ci, short) if ci >= 0 else None
+                candidates = [target] if target is not None else []
+        else:
+            candidates = self.m.functions_named(name, u)
+            if not candidates and lang == 'py':
+                ci = self.m.class_index(name, self.m.F[u][1])
+                if ci >= 0:
+                    target = self.m.resolve_method(ci, '__init__')
+                    candidates = [target] if target is not None else []
+        self.RESOLVED_SITES[key] = [v for v in candidates if v in site and matches(v)]
+        return self.RESOLVED_SITES[key]
 
     def base_ret(self, v):
         """Expand a callee's return origins, breaking recursive call cycles."""
@@ -109,7 +194,7 @@ class Flows:
         if hk and hk[0] == 'filter':
             out = self.expand(u, args.get(hk[1] + 1, {}))
         else:
-            cs = self.callees(u, name)
+            cs = self.callees(u, name, int(line), int(k))
             if cs:
                 for v in cs[:4]:
                     for o2, s2 in self.base_ret(v).items():
@@ -150,7 +235,7 @@ class Flows:
         if sid not in d or self.better(val, d[sid]):
             d[sid] = val
 
-    def targets_of(self, u, name, line):
+    def targets_of(self, u, name, line, occurrence):
         """(callee fid, arg index -> callee param index, how) for a call site."""
         ln = name.split('::')[-1].lstrip('->').lower()
         hk = self.HOOK_FNS.get(self.LANG[u], {}).get(ln)
@@ -164,7 +249,7 @@ class Flows:
                     else:
                         out.append((v, (lambda i, ni=ni: i - ni - 1 if i > ni else None), 'hook ' + hn))
             return out
-        for v in self.callees(u, name):
+        for v in self.callees(u, name, line, occurrence):
             out.append((v, lambda i: i, ''))
         for v in self.OVR[u].get(ln.split('.')[-1], []):
             out.append((v, lambda i: i, 'override'))
@@ -187,7 +272,7 @@ class Flows:
                     if o.startswith('P|'):
                         self.add_reach(out[int(o[2:])], sid, (s, 0, -1, 0, -1, 0))
         for (name, line, k), args in self.CAIDX[u].items():
-            for v, pmap, how in self.targets_of(u, name, line):
+            for v, pmap, how in self.targets_of(u, name, line, k):
                 rv = self.reach(v)
                 if not rv:
                     continue
@@ -231,7 +316,7 @@ class Flows:
                             if k not in self.FLOWS or self.better(val, self.FLOWS[k]):
                                 self.FLOWS[k] = val
             for (name, line, k2), args in self.CAIDX[u].items():
-                for v, pmap, how in self.targets_of(u, name, line):
+                for v, pmap, how in self.targets_of(u, name, line, k2):
                     rv = self.REACH.get(v) or {}
                     hf = 1 if how == 'override' else (2 if how else 0)
                     for i, t in args.items():
@@ -250,7 +335,6 @@ class Flows:
     def run_threaded(self):
         """Run recursive analysis on a larger worker stack, then package the results."""
         sys.setrecursionlimit(1000000)
-        threading.stack_size(512 * 1024 * 1024)
         err = []
 
         def go():
@@ -258,8 +342,17 @@ class Flows:
                 self.run()
             except Exception as e:   # surfaced in the caller
                 err.append(e)
-        th = threading.Thread(target=go)
-        th.start()
+        for stack_mib in (64, 16, 4):
+            threading.stack_size(stack_mib * 1024 * 1024)
+            th = threading.Thread(target=go)
+            try:
+                th.start()
+                break
+            except RuntimeError:
+                # Large maps can reach the address-space cap before reserving a worker stack.
+                continue
+        else:
+            raise RuntimeError('Data-flow analysis could not reserve a worker stack.')
         th.join()
         if err:
             raise err[0]
@@ -286,6 +379,7 @@ class Flows:
         stack = list(need)
         done = set()
         self._walk(stack, done)
+
         self.PSUM = {}  # Compact parameter summaries for the viewer's function panels.
         for u, d in self.REACH.items():
             rows = []
@@ -300,6 +394,12 @@ class Flows:
                     if r[3] >= 0:
                         stack.append((r[3], r[5], r[1]))
         self._walk(stack, done)
+
+    def release_intermediates(self):
+        """Keep shipped flow tables while dropping analysis caches before role processing."""
+        for name in ('FL', 'RET', 'CAIDX', 'SITE_CALLEE', 'RESOLVED_SITES', '_php_order', '_php_source', 'OVR', 'HF_AT',
+                     'RETB', 'INPROG', 'EXPM', 'REACH', 'RIN', 'FLOWS', 'SINK_ID', 'SANS_ID'):
+            setattr(self, name, None)
 
     def _walk(self, stack, done):
         """Collect cached parameter-to-sink steps needed by the viewer."""

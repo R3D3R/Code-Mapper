@@ -5,10 +5,10 @@ from ._pyroutes import scoped_routes
 
 
 def entries(B):
-    pre, deps = scoped_routes(B, 'fastapi')
+    pre, deps, active = scoped_routes(B, 'fastapi')
     m = B.m
     before = len(B.entries)
-    n = PY.decorator_routes(B, 'FastAPI', pre)
+    n = PY.decorator_routes(B, 'FastAPI', pre, active_functions=active)
     for e in B.entries[before:]:
         fid = e[3]
         if not PY.function_in_scope(B, fid):
