@@ -227,8 +227,10 @@ class CProgressTests(unittest.TestCase):
     def test_cli_passes_worker_count_and_rejects_out_of_range(self):
         with tempfile.TemporaryDirectory(prefix='codemap-c-workers-cli-') as tmp:
             with mock.patch.object(codemap.core, 'run', return_value={'checks': []}) as run:
-                self.assertEqual(codemap.main([tmp, '-q', '--c-workers', '3']), 0)
+                self.assertEqual(codemap.main([tmp, '-q', '--c-workers', '3', '-D', 'SIZE=8', '-I', 'include']), 0)
             self.assertEqual(run.call_args.args[1]['c_workers'], 3)
+            self.assertEqual(run.call_args.args[1]['c_cli_defines'], ['SIZE=8'])
+            self.assertEqual(run.call_args.args[1]['c_cli_include_dirs'], ['include'])
             with contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as invalid:
                     codemap.main([tmp, '--c-workers', '5'])

@@ -17,6 +17,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from codemapper import core, profile  # noqa: E402
+from codemapper.terminal import TerminalStatus, _duration  # noqa: E402
 
 
 def main(argv=None):
@@ -34,6 +35,10 @@ def main(argv=None):
     ap.add_argument('-V', '--version-label', dest='version', help='release label (default: read from the source when the framework allows)')
     ap.add_argument('--c-workers', type=int, choices=range(1, 5), metavar='N',
                     help='C translation-unit workers (1-4; default: 2 for 32+ units, otherwise 1); remaining headers are sequential')
+    ap.add_argument('-D', dest='c_cli_defines', action='append', default=[], metavar='NAME[=VALUE]',
+                    help='C build macro (repeatable); use values from the intended build')
+    ap.add_argument('-I', dest='c_cli_include_dirs', action='append', default=[], metavar='DIR',
+                    help='C header search directory relative to the source root (repeatable)')
     ap.add_argument('-e', '--exclude', action='append', default=[], metavar='PATH',
                     help='leave out a path or glob (repeatable), relative to the source folder, e.g. -e tests -e "*/fixtures/*"')
     ap.add_argument('-eF', '--exclude-folder', action='extend', nargs='+', default=[], metavar='DIR',
@@ -41,6 +46,7 @@ def main(argv=None):
     ap.add_argument('-ef', '--exclude-file', action='extend', nargs='+', default=[], metavar='FILE',
                     help='leave out files only (paths/globs; repeatable), e.g. source -ef config.py "*.min.js"')
     ap.add_argument('-q', '--quiet', action='store_true')
+    ap.add_argument('-v', '--verbose', action='store_true', help='print all map checks after completion')
     ap.add_argument('--list-profiles', action='store_true', help='list available profiles and exit')
     a = ap.parse_args(argv)
 
@@ -60,22 +66,46 @@ def main(argv=None):
     except ValueError as e:
         ap.error(str(e))
     t0 = time.time()
-    log = (lambda *x: None) if a.quiet else (lambda *x: print('[codemap]', *x, file=sys.stderr))
-    res = core.run(a.source, {'profiles': a.profile, 'auto': a.also_detect, 'extra_profiles': a.extra_profile, 'out': a.out,
-                              'name': a.name, 'version': a.version, 'log': log, 'exclude': a.exclude,
-                              'exclude_folders': excluded_folders, 'exclude_files': excluded_files, 'roles': a.roles,
-                              'c_workers': a.c_workers})
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    status = None if a.quiet else TerminalStatus(a.source, raw_argv)
+    if status:
+        status.begin()
+    try:
+        res = core.run(a.source, {'profiles': a.profile, 'auto': a.also_detect, 'extra_profiles': a.extra_profile, 'out': a.out,
+                                  'name': a.name, 'version': a.version, 'log': status.log if status else (lambda *x: None),
+                                  'progress': status.progress if status else None, 'exclude': a.exclude,
+                                  'exclude_folders': excluded_folders, 'exclude_files': excluded_files, 'roles': a.roles,
+                                  'c_workers': a.c_workers, 'c_cli_defines': a.c_cli_defines,
+                                  'c_cli_include_dirs': a.c_cli_include_dirs})
+    except KeyboardInterrupt:
+        if status:
+            status.close()
+        print('Code-Mapper interrupted.', file=sys.stderr)
+        return 130
+    finally:
+        if status:
+            status.close()
     if not a.quiet:
-        print('languages :', ', '.join(core.LANG_NAMES.get(x, x) for x in res['langs']) or '-')
-        print('frameworks:', ', '.join(res['frameworks']) or 'generic')
-        for k, v in res['totals'].items():
-            print('  %-28s %s' % (k, v))
-        print('checks:')
-        for c in res['checks']:
-            print('  %-90s %s / %s' % (c[0][:90], c[1], c[2]))
+        totals = res['totals']
+        print('Map complete in ' + _duration(time.time() - t0))
+        print('Output: %s (%.1f MB)' % (res['out'], res['size'] / 1e6))
+        print('Mapped: %s files | %s functions | %s call edges | %s entry points | %s flows' %
+              (totals.get('Files', 0), totals.get('Functions & methods', 0), totals.get('Call edges', 0),
+               totals.get('Entry points', 0), totals.get('Source → sink data flows', 0)))
+        coverage = [('%s %s/%s' % (c[0].split(' files', 1)[0], c[1], c[2]))
+                    for c in res['checks'] if ' files covered by ' in c[0]]
+        if coverage:
+            print('Coverage: ' + ' | '.join(coverage))
+        if any(c[0].startswith('C files covered by ') and c[1] < c[2] for c in res['checks']):
+            print('C coverage is partial; inspect Accuracy & limits. Supply build-matched -D/-I if needed.')
         if res['unresolved_steps']:
             print('unresolved flowchart steps:', ', '.join(res['unresolved_steps']))
-        print('wrote %s (%.1f MB) in %.0fs' % (res['out'], res['size'] / 1e6, time.time() - t0))
+        if a.verbose:
+            print('Checks:')
+            for c in res['checks']:
+                print('  %-90s %s / %s' % (c[0][:90], c[1], c[2]))
+        else:
+            print('Detailed checks and limits are in the map. Use -v to print all checks here.')
     failed = [check for check in res.get('checks', [])
               if check[0].startswith('Known-answer:') and check[1] < check[2]]
     if failed:

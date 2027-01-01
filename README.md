@@ -23,8 +23,9 @@ paths relative to the analysed folder, so it can be shared and opened with any c
 | Classic ASP | built-in VBScript lexer | `.asp` pages and `#include` files |
 | JavaScript / TypeScript | pattern scan | DOM sinks, `postMessage`, endpoint paths matched to server routes |
 
-Frameworks are detected automatically; mixed repositories (for example a Django back end with a
-JavaScript front end) are mapped together.
+Supported languages are detected independently and combined into one map, including mixed C, PHP,
+Python and JavaScript trees. Framework profiles add specialized rules when detected; a profile is
+not needed to recognize a language.
 
 Source folders are scanned recursively by default. No extra flag is needed to read their subfolders;
 excluded folders and built-in skips such as `.git/` and `node_modules/` are omitted.
@@ -82,7 +83,15 @@ No C file is skipped for taking too long by default. If you explicitly set `c_pa
 in an extra profile (1-300 seconds), timed-out files are marked unparsed in the map. Unsupported
 syntax and missing headers are also reported there.
 
-Supply build-specific macros and project-relative header directories through an extra profile:
+For a build whose values you know, repeat `-D NAME[=VALUE]` for compiler defines and `-I DIR` for
+header directories inside the selected source root. Bare `-D NAME` sets the value to `1`; `-D NAME=`
+sets an empty replacement:
+
+```sh
+.venv/bin/python codemap.py path/to/c-project -I include -I src -D FEATURE_HTTP=1 -o c-map.html
+```
+
+For reusable build settings, the same values can be supplied through an extra profile:
 
 ```json
 {
@@ -105,25 +114,18 @@ chains omit that call and its return value until the intended build sources are 
 Header functions expanded differently by source-file macros keep separate definitions and translation-unit
 labels in the viewer and exports.
 
-#### PHP interpreter source trees
+In a mixed-language map, calls that cross a language boundary are not linked unless their bridge can
+be established from source.
 
-The `php_src` C profile is detected when both `main/php.h` and `Zend/zend.h` are present. It supplies
-the PHP source tree's header search paths and parser-only API export definitions. It does not choose
-an ABI or build configuration. Without `SIZEOF_ZEND_LONG` and `SIZEOF_SIZE_T`, preprocessor branch
-selection is conditional and C paths may be incomplete or wrong; the CLI and map report that gap.
-In an unconfigured source checkout, many C files can still fail to parse. Check **Accuracy & limits**
-before treating a missing C path as meaningful.
+An unconfigured C checkout can lack generated headers and the compiler's defines. The generic scan
+still creates a map and lists C parse gaps in **Accuracy & limits**. For a particular build, pass its
+known defines and header directories with `-D` and `-I`; use `-x` when you want to reuse those
+settings. The analyzer does not silently choose the host machine's ABI for the source being mapped.
 
-If the intended build uses 8-byte `zend_long` and `size_t` and 8-byte Zend memory alignment, select
-the included example explicitly:
-
-```sh
-python3 codemap.py /path/to/php-src-php-8.6.1 -x examples/php-src-64-c.json -o php-source-map.html
-```
-
-Those size values select real preprocessor branches. Verify them against the build you intend to
-study; edit a copy of the JSON for another configuration. The report labels the assumption and
-still lists unparsed files and unavailable extension dependencies.
+In a terminal, Code-Mapper redraws a live progress bar for C translation units and standalone
+headers. Other stages show an activity indicator. Redirected output uses brief milestones instead.
+The percentage tracks completed parse attempts; the separate coverage count shows files whose C
+facts were extracted. The opening lines show the supplied flags, with `-D` values hidden.
 
 ### Options
 
@@ -134,12 +136,14 @@ still lists unparsed files and unavailable extension dependencies.
 | `-x FILE.json`, `--extra-profile FILE.json` | Merge your own profile on top (extra sinks, sanitisers, checks, include constants …). |
 | `--roles FILE.json` | Load a reviewed permission snapshot for role-aware searches; replaces matching roles within their application scope. |
 | `--c-workers N` | C translation-unit parser processes (1-4); large scans default to 2, small scans to 1. Remaining headers are sequential. |
+| `-D NAME[=VALUE]`, `-I DIR` | Repeatable C defines and source-root-relative header directories for the intended build. Bare `-D NAME` sets `1`. |
 | `-e PATH`, `--exclude PATH` | Leave out a path or glob, relative to the source folder (repeatable). |
 | `-eF FOLDER [FOLDER ...]`, `--exclude-folder` | Leave out matching folders and their contents. Accepts multiple paths or globs; repeatable. |
 | `-ef FILE [FILE ...]`, `--exclude-file` | Leave out matching files. Accepts multiple paths or globs; repeatable. |
 | `-o FILE.html` | Output file. |
 | `-n NAME`, `-V LABEL` | Project name and release label shown in the map (the release is read from the source where the framework allows). |
 | `-q` | Quiet. |
+| `-v`, `--verbose` | Print all accuracy checks after the scan; the default terminal summary is compact. |
 
 The tool refuses to write a map if an absolute path of the machine it runs on would end up inside it,
 and tells you which source files contain it (use `-e` to leave them out).

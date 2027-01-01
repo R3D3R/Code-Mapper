@@ -282,6 +282,32 @@ int main(int argc, char **argv) {
         main = function_ids(data, 'main')[0]
         self.assertEqual([data['files'][data['F'][i][1]][3] for i in data['C'][main][::2]], ['c'])
 
+    @unittest.skipUnless(shutil.which('php'), 'PHP tokenizer requires php-cli')
+    def test_c_php_and_python_share_one_generic_map(self):
+        root = self.write_source('mixed-three', {
+            'main.c': 'int shared(void) { return 1; }\nint main(void) { return shared(); }\n',
+            'handler.php': '<?php function shared() { return 3; } echo shared();\n',
+            'helper.py': 'def shared():\n    return 2\n',
+        })
+        data = self.scan(root)
+        self.assertEqual(set(data['langs']), {'C', 'PHP', 'Python'})
+        self.assertFalse(data['frameworks'])
+        symbols = {(row[0], data['files'][row[1]][3]) for row in data['F']}
+        self.assertTrue({('shared', 'c'), ('shared', 'php'), ('shared', 'py')}.issubset(symbols))
+        main = function_ids(data, 'main')[0]
+        self.assertEqual([data['files'][data['F'][i][1]][3] for i in data['C'][main][::2]], ['c'])
+
+    def test_php_like_c_layout_does_not_need_a_source_profile(self):
+        root = self.write_source('php-like-c', {
+            'main/php.h': 'static int php_ready(void) { return 1; }\n',
+            'Zend/zend.h': 'typedef int zend_value;\n',
+            'main/entry.c': '#include "php.h"\nint main(void) { return php_ready(); }\n',
+        })
+        data = self.scan(root)
+        self.assertEqual(data['frameworks'], [])
+        self.assertIn('C', data['langs'])
+        self.assertIn('php_ready', called_names(data, 'main'))
+
     def test_ambiguous_c_targets_are_visible_without_automatic_flows(self):
         cases = {
             'call': {

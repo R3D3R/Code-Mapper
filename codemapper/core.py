@@ -213,6 +213,36 @@ def normalize_exclusions(root, values):
     return patterns
 
 
+def c_build_options(root, opts):
+    """Validate compiler-style C flags without reading outside the selected source."""
+    raw_definitions = opts.get('c_cli_defines') or []
+    raw_directories = opts.get('c_cli_include_dirs') or []
+    if not isinstance(raw_definitions, (list, tuple)) or not isinstance(raw_directories, (list, tuple)):
+        raise ValueError('C -D and -I options must be repeatable strings')
+    definitions = {}
+    for raw in raw_definitions:
+        if not isinstance(raw, str) or not raw or len(raw) > 4096 or any(ch in raw for ch in '\r\n\0'):
+            raise ValueError('C -D requires a single-line NAME[=VALUE]')
+        name, separator, value = raw.partition('=')
+        if not re.fullmatch(r'[A-Za-z_]\w*', name):
+            raise ValueError('C -D requires a macro name followed by an optional =VALUE')
+        definitions[name] = value if separator else '1'
+    directories = []
+    source_root = os.path.realpath(root)
+    for raw in raw_directories:
+        if not isinstance(raw, str) or not raw or len(raw) > 4096 or any(ch in raw for ch in '\r\n\0'):
+            raise ValueError('C -I requires a directory relative to the source root')
+        rel = posixpath.normpath(raw.replace('\\', '/'))
+        if rel == '..' or rel.startswith(('../', '/')) or re.match(r'^[A-Za-z]:', rel):
+            raise ValueError('C -I directory must be relative to the source root: %r' % raw)
+        path = os.path.abspath(os.path.join(root, rel))
+        if os.path.commonpath((source_root, os.path.realpath(path))) != source_root or not os.path.isdir(path):
+            raise ValueError('C -I directory must exist inside the source root: %r' % raw)
+        if rel not in directories:
+            directories.append(rel)
+    return definitions, directories
+
+
 def source_files(root, opts):
     """Walk source files with legacy, directory-only and file-only exclusion rules."""
     root = os.path.abspath(root)
@@ -360,8 +390,9 @@ def _php_records(root, profile):
 class _CProgress:
     """Report bounded C parse progress while a translation unit is still running."""
 
-    def __init__(self, log, heartbeat_seconds=30, clock=None):
+    def __init__(self, log, heartbeat_seconds=30, clock=None, sink=None):
         self.log = log
+        self.sink = sink
         self.heartbeat_seconds = heartbeat_seconds
         self.clock = clock or time.monotonic
         self.state = None
@@ -381,6 +412,12 @@ class _CProgress:
         try:
             with self.print_lock:
                 self.log(message)
+        except Exception:
+            pass
+
+    def _send(self, snapshot):
+        try:
+            self.sink(snapshot)
         except Exception:
             pass
 
@@ -436,7 +473,10 @@ class _CProgress:
                 self.phase_last_at[phase] = now
             self.active_since = {path: self.active_since.get(path, now) for path in state['active']}
             line = self._progress_line(state, now)
-        if first:
+            snapshot = self._snapshot(state, now) if self.sink else None
+        if self.sink:
+            self._send(snapshot)
+        elif first:
             self._emit('C: scheduled ' + state['unit_kind'] + ' ' + state['current'] +
                        ' (' + str(state['unit_total']) + ' translation units; ' +
                        str(state['total_files']) + ' selected C files); ' + line)
@@ -458,6 +498,36 @@ class _CProgress:
         hours, minutes = divmod(minutes, 60)
         return str(hours) + 'h' + str(minutes).zfill(2) + 'm'
 
+    def _eta(self, state, now):
+        header = state['unit_kind'] == 'header'
+        done = state['header_done'] if header else state['unit_done']
+        total = state['header_total'] if header else state['unit_total']
+        started = self.phase_started.get(state['unit_kind'])
+        last_at = self.phase_last_at.get(state['unit_kind'])
+        if state['backpressure'] == 'spool_limit':
+            return 'submissions paused at 512 MiB result spool cap; ETA uncertain (waiting for ordered merge)'
+        if state['backpressure'] == 'spool_unavailable':
+            return 'submissions paused: disk result spool unavailable; ETA uncertain (bounded memory fallback)'
+        if done < total and last_at is not None and now - last_at >= 60:
+            return 'ETA uncertain (no completed units for ' + self._duration(now - last_at) + ')'
+        if done < total and started is not None and now > started:
+            observed = done - self.phase_base_done.get(state['unit_kind'], done)
+            if observed >= 3:
+                return 'rough ETA ' + self._duration((now - started) * (total - done) / observed)
+        return ''
+
+    def _snapshot(self, state, now):
+        header = state['unit_kind'] == 'header'
+        last_at = self.phase_last_at.get(state['unit_kind'], now)
+        return {'kind': state['unit_kind'], 'done': state['header_done'] if header else state['unit_done'],
+                'total': state['header_total'] if header else state['unit_total'],
+                'attempted': state['attempted'], 'parsed': state['parsed'], 'failed': state['failed'],
+                'covered': state['covered'], 'total_files': state['total_files'],
+                'current': state['current'], 'active': state['active'][:2],
+                'active_count': state['active_count'], 'active_kind': state['active_kind'],
+                'backpressure': state['backpressure'], 'last_done_at': last_at,
+                'idle_seconds': max(0, now - last_at), 'eta': self._eta(state, now)}
+
     def _progress_line(self, state, now):
         header = state['unit_kind'] == 'header'
         done = state['header_done'] if header else state['unit_done']
@@ -465,18 +535,9 @@ class _CProgress:
         phase = 'headers' if header else 'units'
         line = (phase + ' ' + self._bar(done, total) + ' ' + str(done) + '/' + str(total) +
                 (' settled' if header else ' completed') + '; ' + self._summary(state))
-        started = self.phase_started.get(state['unit_kind'])
-        last_at = self.phase_last_at.get(state['unit_kind'])
-        if state['backpressure'] == 'spool_limit':
-            line += '; submissions paused at 512 MiB result spool cap; ETA uncertain (waiting for ordered merge)'
-        elif state['backpressure'] == 'spool_unavailable':
-            line += '; submissions paused: disk result spool unavailable; ETA uncertain (bounded memory fallback)'
-        elif done < total and last_at is not None and now - last_at >= 60:
-            line += '; ETA uncertain (no completed units for ' + self._duration(now - last_at) + ')'
-        elif done < total and started is not None and now > started:
-            observed = done - self.phase_base_done.get(state['unit_kind'], done)
-            if observed >= 3:
-                line += '; rough ETA ' + self._duration((now - started) * (total - done) / observed)
+        eta = self._eta(state, now)
+        if eta:
+            line += '; ' + eta
         if state['active']:
             ordered = sorted(state['active'], key=lambda path: self.active_since.get(path, now))
             shown = [path + ' since submission ' + self._duration(now - self.active_since.get(path, now)) for path in ordered[:2]]
@@ -496,18 +557,29 @@ class _CProgress:
         while not self.stop.wait(self.heartbeat_seconds):
             with self.lock:
                 state = dict(self.state) if self.state is not None else None
-                line = self._progress_line(state, self.clock()) if state is not None else None
+                now = self.clock()
+                line = self._progress_line(state, now) if state is not None else None
+                snapshot = self._snapshot(state, now) if state is not None and self.sink else None
             if state is not None:
-                self._emit('C: ' + line)
+                if self.sink:
+                    self._send(snapshot)
+                else:
+                    self._emit('C: ' + line)
 
     def close(self, completed=False):
         self.stop.set()
         self.thread.join()
         with self.lock:
             state = dict(self.state) if self.state is not None else None
-            line = self._progress_line(state, self.clock()) if state is not None else None
+            now = self.clock()
+            line = self._progress_line(state, now) if state is not None else None
+            snapshot = self._snapshot(state, now) if state is not None and self.sink else None
         if state is not None:
-            self._emit('C: parsing ' + ('finished' if completed else 'stopped') + ': ' + line)
+            if self.sink:
+                snapshot['finished'] = completed
+                self._send(snapshot)
+            else:
+                self._emit('C: parsing ' + ('finished' if completed else 'stopped') + ': ' + line)
 
 
 def run(root, opts):
@@ -529,6 +601,12 @@ def run(root, opts):
     has_asp = any(f.lower().endswith(('.asp', '.asa')) for f in all_files)
     php_ext = set(profiles_all['php'].get('php_extensions', ['php']))
     langs = sorted({classify(f, php_ext, has_asp) for f in all_files} - {None, 'js', 'minjs'})
+    try:
+        c_cli_defines, c_cli_dirs = c_build_options(B.root, opts)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    if (c_cli_defines or c_cli_dirs) and 'c' not in langs:
+        raise SystemExit('C -D/-I flags were supplied, but no C source files were selected.')
     for lang in langs:
         roots = {prefix for name in names if name in profiles_all
                  and (profiles_all[name].get('detect') or name not in BASE_PROFILE.values())
@@ -561,16 +639,21 @@ def run(root, opts):
                 for x in reversed(chain):
                     if x not in done:
                         done.add(x)
-                        overlay = json.loads(json.dumps(profiles_all[x]))
-                        if lang == 'c' and overlay.pop('c_include_dirs_app_relative', False):
-                            prefix = B.application_roots.get('c', '')
-                            overlay['c_include_dirs'] = [posixpath.normpath(prefix + directory)
-                                                         for directory in overlay.get('c_include_dirs', [])]
-                        p = PR.merge_into(p, overlay)
+                        p = PR.merge_into(p, json.loads(json.dumps(profiles_all[x])))
         for extra in opts.get('extra_profiles') or []:
             x = PR.load_extra(extra)
             if x.get('language', lang) == lang:
                 p = PR.merge_into(p, x)
+        if lang == 'c' and (c_cli_defines or c_cli_dirs):
+            p.setdefault('c_defines', {}).update(c_cli_defines)
+            p['c_include_dirs'] = list(dict.fromkeys(c_cli_dirs + p.get('c_include_dirs', [])))
+            details = []
+            if c_cli_defines:
+                details.append('defines: ' + ', '.join(sorted(c_cli_defines)))
+            if c_cli_dirs:
+                details.append('include directories: ' + ', '.join(c_cli_dirs))
+            B.notes.append('C build flags supplied (' + '; '.join(details) + ').')
+            B.limits.append('C build flags select preprocessor branches and include paths; verify them against the intended build.')
         merged[lang] = p
         rebase_include_values(p, B.application_roots.get(lang, ''))
     frameworks = [n for n in names if n in profiles_all and n not in BASE_PROFILE.values()
@@ -609,15 +692,6 @@ def run(root, opts):
         c_workers = opts.get('c_workers')
         if c_workers is not None and (isinstance(c_workers, bool) or not isinstance(c_workers, int) or not 1 <= c_workers <= 4):
             raise SystemExit('C parser workers must be an integer from 1 to 4.')
-        required = merged['c'].get('c_required_defines') or []
-        if not isinstance(required, list) or any(not isinstance(name, str) or not re.fullmatch(r'[A-Za-z_]\w*', name) for name in required):
-            raise SystemExit('c_required_defines must be a list of C macro names.')
-        missing = [name for name in required if name not in (merged['c'].get('c_defines') or {})]
-        if missing:
-            warning = ('C build defines are missing: ' + ', '.join(missing) +
-                       '. Conditional C branches and path results may be incomplete; supply build-matched values with -x.')
-            B.limits.append(warning)
-            log('C:', warning)
         try:
             from .extractors import c_ast
             import pycparser
@@ -627,7 +701,7 @@ def run(root, opts):
                              'python -m pip install -r ' + os.path.join(BASE, 'requirements-c.txt') +
                              ', or run with the Python environment where they are installed.') from e
         log('C: preprocessing and parsing', sum(f[3] == 'c' for f in files), 'files')
-        progress = _CProgress(log)
+        progress = _CProgress(log, sink=opts.get('progress'))
         completed = False
         try:
             c_records = c_ast.extract(B.root, [f[0] for f in files if f[3] == 'c'], merged['c'],

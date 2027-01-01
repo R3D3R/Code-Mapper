@@ -118,7 +118,7 @@ int count;
         self.assertNotIn('err', rows['src/main.c'])
         self.assertEqual(rows['vendor/api/detail.h']['fn'][0]['tu'], ['src/main.c'])
         self.assertTrue(any('unique retained path as a guess' in note for note in rows['src/main.c']['limits']))
-        self.assertEqual(sum('unique-path include guesses' in note for note in rows['src/main.c']['limits']), 1)
+        self.assertEqual(sum('guessed include paths' in note for note in rows['src/main.c']['limits']), 1)
 
     def test_angle_system_header_does_not_guess_unrelated_project_suffix(self):
         rows = self.extract({'src/main.c': '#include <syslog.h>\nint main(void){return 0;}\n',
@@ -128,6 +128,94 @@ int count;
         self.assertFalse(inc['guessed'])
         self.assertNotIn('err', rows['src/main.c'])
         self.assertTrue(any('include is outside the retained files' in note for note in rows['src/main.c']['limits']))
+
+    def test_repeated_quoted_evidence_infers_angle_header_as_guess(self):
+        files = {'public/api.h': '#define API_VALUE 7\n',
+                 'src/angle.c': '#include <api.h>\nint angle(void){return API_VALUE;}\n'}
+        files.update({'src/owner%d.c' % n: '#include "api.h"\nint owner%d(void){return API_VALUE;}\n' % n
+                      for n in range(8)})
+        rows = self.extract(files)
+        inc = rows['src/angle.c']['top']['inc'][0][3]
+        self.assertEqual(inc['target'], 'public/api.h')
+        self.assertTrue(inc['guessed'])
+        self.assertNotIn('err', rows['src/angle.c'])
+        self.assertTrue(any('repeated quoted include evidence as a guess' in note
+                            for note in rows['src/angle.c']['limits']))
+
+    def test_multiple_header_spellings_can_establish_an_include_directory(self):
+        files = {'include/api%d.h' % n: '#define VALUE_%d %d\n' % (n, n) for n in range(4)}
+        files['src/angle.c'] = '#include <api0.h>\nint angle(void){return VALUE_0;}\n'
+        files.update({'src/owner%d.c' % n: '#include "api%d.h"\nint owner%d(void){return VALUE_%d;}\n' % (n, n, n)
+                      for n in range(4)})
+        rows = self.extract(files)
+        inc = rows['src/angle.c']['top']['inc'][0][3]
+        self.assertEqual(inc['target'], 'include/api0.h')
+        self.assertTrue(inc['guessed'])
+
+    def test_weak_or_ambiguous_evidence_does_not_resolve_angle_header(self):
+        weak = self.extract({'src/angle.c': '#include <api.h>\nint angle(void){return 0;}\n',
+                             'src/owner.c': '#include "api.h"\nint owner(void){return 0;}\n',
+                             'public/api.h': '#define API_VALUE 7\n'})
+        self.assertIsNone(weak['src/angle.c']['top']['inc'][0][3]['target'])
+        ambiguous_files = {'src/angle.c': '#include <api.h>\nint angle(void){return 0;}\n',
+                           'public/api.h': '#define API_VALUE 7\n',
+                           'other/api.h': '#define API_VALUE 8\n'}
+        ambiguous_files.update({'src/owner%d.c' % n: '#include "api.h"\nint owner%d(void){return 0;}\n' % n
+                                for n in range(8)})
+        ambiguous = self.extract(ambiguous_files)
+        self.assertIsNone(ambiguous['src/angle.c']['top']['inc'][0][3]['target'])
+
+    def test_inferred_header_evidence_is_scoped_and_exclusions_are_respected(self):
+        files = {'shared/api.h': '#define API_VALUE 7\n',
+                 'other/main.c': '#include <api.h>\nint main(void){return 0;}\n'}
+        files.update({'first/owner%d.c' % n: '#include "api.h"\nint owner%d(void){return 0;}\n' % n
+                      for n in range(8)})
+        rows = self.extract(files)
+        self.assertIsNone(rows['other/main.c']['top']['inc'][0][3]['target'])
+        retained = ['other/main.c', 'shared/api.h']
+        excluded = self.extract(files, retained=retained)
+        self.assertIsNone(excluded['other/main.c']['top']['inc'][0][3]['target'])
+        self.assertTrue(all('first/' not in str(row) for row in excluded.values()))
+
+    def test_system_and_platform_header_shadows_are_not_inferred(self):
+        files = {'win32/syslog.h': '#define SYSLOG_VALUE 1\n',
+                 'win32/time.h': '#define TIME_VALUE 1\n',
+                 'src/main.c': '#include <syslog.h>\n#include <time.h>\nint main(void){return 0;}\n'}
+        files.update({'src/owner%d.c' % n: '#include "syslog.h"\n#include "time.h"\nint owner%d(void){return 0;}\n' % n
+                      for n in range(8)})
+        rows = self.extract(files)
+        includes = rows['src/main.c']['top']['inc']
+        self.assertEqual([row[3]['target'] for row in includes], [None, None])
+        self.assertTrue(all(not row[3]['guessed'] for row in includes))
+
+    def test_inference_evidence_limit_is_reported_without_forcing_a_target(self):
+        files = {'include/api.h': '#define API_VALUE 1\n',
+                 'src/angle.c': '#include <api.h>\nint angle(void){return 0;}\n'}
+        files.update({'src/owner%d.c' % n: '#include "api.h"\nint owner%d(void){return 0;}\n' % n
+                      for n in range(8)})
+        with mock.patch.object(c_ast, 'MAX_INFERRED_INCLUDE_EVIDENCE', 2):
+            rows = self.extract(files)
+        self.assertIsNone(rows['src/angle.c']['top']['inc'][0][3]['target'])
+        self.assertTrue(any('inference stopped' in note
+                            for row in rows.values() for note in row['limits']))
+
+    def test_commented_out_directives_do_not_infer_include_directories(self):
+        files = {'include/api.h': '#define API_VALUE 1\n',
+                 'src/angle.c': '#include <api.h>\nint angle(void){return 0;}\n'}
+        files.update({'src/owner%d.c' % n: '/*\n#include "api.h"\n*/\n// #include "api.h"\nint owner%d(void){return 0;}\n' % n
+                      for n in range(8)})
+        rows = self.extract(files)
+        self.assertIsNone(rows['src/angle.c']['top']['inc'][0][3]['target'])
+
+    def test_literal_inactive_blocks_and_continuations_are_not_include_evidence(self):
+        files = {'include/api.h': '#define API_VALUE 1\n',
+                 'src/angle.c': '#include <api.h>\nint angle(void){return 0;}\n'}
+        files.update({'src/owner%d.c' % n: '#if 0\n#include "api.h"\n#endif\nint owner%d(void){return 0;}\n' % n
+                      for n in range(8)})
+        rows = self.extract(files)
+        self.assertIsNone(rows['src/angle.c']['top']['inc'][0][3]['target'])
+        self.assertEqual(list(c_ast._literal_quoted_includes('#define X \\\n#include "api.h"\n')),
+                         [])
 
     def test_local_include_wins_and_ambiguous_suffix_is_not_followed(self):
         rows = self.extract({'src/main.c': '#include "api.h"\nint main(void){return helper();}\n',

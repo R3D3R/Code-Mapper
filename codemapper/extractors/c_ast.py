@@ -32,6 +32,13 @@ math.h setjmp.h signal.h stdalign.h stdarg.h stdatomic.h stdbool.h stddef.h stdi
 stdlib.h string.h strings.h time.h uchar.h unistd.h wchar.h wctype.h dirent.h getopt.h
 pthread.h regex.h poll.h sys/types.h sys/stat.h sys/socket.h sys/select.h sys/time.h
 sys/wait.h sys/mman.h sys/ioctl.h netinet/in.h arpa/inet.h netdb.h'''.split())
+_EXTERNAL_ANGLE_HEADERS = {'syslog.h', 'dlfcn.h', 'sys/un.h', 'sys/param.h', 'sys/resource.h'}
+_PLATFORM_DIRS = {'win32', 'windows', 'linux', 'darwin', 'macos', 'freebsd', 'android', 'ios'}
+_QUOTED_INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"\r\n]+)"')
+_IF_ZERO = re.compile(r'^[ \t]*#[ \t]*if[ \t]+0(?:[ \t]|$)')
+_IF_START = re.compile(r'^[ \t]*#[ \t]*if(?:def|ndef)?\b')
+_ENDIF = re.compile(r'^[ \t]*#[ \t]*endif\b')
+MAX_INFERRED_INCLUDE_EVIDENCE = 100000
 _SHIM = '''
 #ifndef __CODEMAP_PARSER_TYPES
 #define __CODEMAP_PARSER_TYPES
@@ -163,7 +170,107 @@ def _dependencies():
     return pcpp, c_ast, c_generator, c_parser
 
 
-def _preprocessor(pcpp, sources, profile, root='', suffix_index=None, check_deadline=None):
+def _literal_quoted_includes(source):
+    """Find include directives outside comments, continuations and literal #if 0 blocks."""
+    in_block = False
+    inactive_depth = 0
+    continued = False
+    for line in source.splitlines():
+        if continued:
+            continued = line.rstrip().endswith('\\')
+            continue
+        continued = line.rstrip().endswith('\\')
+        if not in_block and '/*' not in line and '//' not in line:
+            visible = line
+        else:
+            visible_parts = []
+            quoted = None
+            index = 0
+            while index < len(line):
+                if in_block:
+                    end = line.find('*/', index)
+                    if end < 0:
+                        break
+                    in_block = False
+                    index = end + 2
+                    visible_parts.append(' ')
+                elif quoted:
+                    char = line[index]
+                    visible_parts.append(char)
+                    if char == '\\' and index + 1 < len(line):
+                        index += 1
+                        visible_parts.append(line[index])
+                    elif char == quoted:
+                        quoted = None
+                    index += 1
+                elif line.startswith('/*', index):
+                    in_block = True
+                    visible_parts.append(' ')
+                    index += 2
+                elif line.startswith('//', index):
+                    break
+                else:
+                    char = line[index]
+                    if char in ('"', "'"):
+                        quoted = char
+                    visible_parts.append(char)
+                    index += 1
+            visible = ''.join(visible_parts)
+        if inactive_depth:
+            if _IF_START.match(visible):
+                inactive_depth += 1
+            elif _ENDIF.match(visible):
+                inactive_depth -= 1
+            continue
+        if _IF_ZERO.match(visible):
+            inactive_depth = 1
+            continue
+        match = _QUOTED_INCLUDE.match(visible)
+        if match:
+            yield match.group(1)
+
+
+def _inferred_angle_targets(sources, suffix_index):
+    """Use repeated unambiguous quoted includes to suggest local angle-header paths."""
+    by_dir = collections.defaultdict(lambda: [set(), set()])
+    by_group_spelling = collections.defaultdict(set)
+    seen = 0
+    limited = False
+    for owner in sorted(sources):
+        for raw_spelling in _literal_quoted_includes(sources[owner]):
+            seen += 1
+            if seen > MAX_INFERRED_INCLUDE_EVIDENCE:
+                limited = True
+                break
+            spelling = _relative(raw_spelling)
+            if not spelling or spelling in _SYSTEM_HEADERS or spelling in _EXTERNAL_ANGLE_HEADERS:
+                continue
+            candidates = suffix_index.get(spelling, ())
+            if len(candidates) != 1:
+                continue
+            target = candidates[0]
+            local = _relative(posixpath.join(posixpath.dirname(owner), spelling))
+            if target in (local, spelling):
+                continue
+            directory = target[:-len(spelling)].rstrip('/')
+            if not directory or _PLATFORM_DIRS.intersection(directory.lower().split('/')):
+                continue
+            by_dir[directory][0].add(owner)
+            by_dir[directory][1].add(spelling)
+            by_group_spelling[(owner.split('/', 1)[0] if '/' in owner else '', spelling)].add((directory, target))
+        if limited:
+            break
+    strong = {directory for directory, (owners, spellings) in by_dir.items()
+              if len(owners) >= 8 or (len(owners) >= 4 and len(spellings) >= 4)}
+    inferred = {}
+    for key, candidates in by_group_spelling.items():
+        targets = {target for directory, target in candidates if directory in strong}
+        if len(targets) == 1:
+            inferred[key] = next(iter(targets))
+    return inferred, limited
+
+
+def _preprocessor(pcpp, sources, profile, root='', suffix_index=None, check_deadline=None, inferred=None):
     class ProjectPreprocessor(pcpp.Preprocessor):
         def __init__(self):
             self.work = 0
@@ -179,6 +286,7 @@ def _preprocessor(pcpp, sources, profile, root='', suffix_index=None, check_dead
             self.input_work = self.include_count = 0
             self.braces, self.block_ends = [], {}
             self.include_dirs = []
+            self.inferred = inferred or {}
             include_dirs = profile.get('c_include_dirs', [])
             defines = profile.get('c_defines', {})
             if not isinstance(include_dirs, list) or not all(isinstance(d, str) for d in include_dirs):
@@ -274,6 +382,7 @@ def _preprocessor(pcpp, sources, profile, root='', suffix_index=None, check_dead
             match = re.fullmatch(r'"([^"\n]+)"|<([^>\n]+)>', spelling)
             target = None
             guessed = False
+            inferred_guess = False
             ambiguous = False
             filename = (match.group(1) or match.group(2)) if match else ''
             dirs = ([] if match and match.group(2) else [posixpath.dirname(owner or '')]) + self.include_dirs + ['']
@@ -283,6 +392,10 @@ def _preprocessor(pcpp, sources, profile, root='', suffix_index=None, check_dead
                     if candidate in sources:
                         target = candidate
                         break
+                if target is None and match and match.group(2) and filename not in _SYSTEM_HEADERS and filename not in _EXTERNAL_ANGLE_HEADERS:
+                    key = (owner.split('/', 1)[0] if owner and '/' in owner else '', _relative(filename))
+                    target = self.inferred.get(key)
+                    guessed = inferred_guess = target is not None
                 # A unique retained suffix is useful when build include dirs are unavailable.
                 if target is None and match and match.group(1) and filename not in _SYSTEM_HEADERS:
                     suffix = _relative(filename)
@@ -299,8 +412,9 @@ def _preprocessor(pcpp, sources, profile, root='', suffix_index=None, check_dead
             if target is not None:
                 if guessed:
                     self.guessed_includes += 1
-                    self.diagnostics.append('%s:%s: C include matched a unique retained path as a guess: %s -> %s' %
-                                            (owner or '(source)', line, displayed, target))
+                    reason = ('repeated quoted include evidence' if inferred_guess else 'a unique retained path')
+                    self.diagnostics.append('%s:%s: C include matched %s as a guess: %s -> %s' %
+                                            (owner or '(source)', line, reason, displayed, target))
                 virtual = _VIRTUAL + target
                 if virtual not in self.include_once:
                     yield from self.parsegen(sources[target], target, virtual)
@@ -371,9 +485,9 @@ def _context(fn):
 _WORKER_CONTEXT = None
 
 
-def _init_worker(sources, profile, suffix_index, root, timeout):
+def _init_worker(sources, profile, suffix_index, root, timeout, inferred):
     global _WORKER_CONTEXT
-    _WORKER_CONTEXT = (sources, profile, suffix_index, root, timeout)
+    _WORKER_CONTEXT = (sources, profile, suffix_index, root, timeout, inferred)
 
 
 def _parse_worker(tu):
@@ -410,11 +524,11 @@ def _terminate_pool(pool):
             process.join(timeout=1)
 
 
-def _parse_unit(tu, sources, profile, suffix_index, root, timeout):
+def _parse_unit(tu, sources, profile, suffix_index, root, timeout, inferred):
     """Return one TU's facts without mutating the shared project records."""
     pcpp, c_ast, c_generator, c_parser = _dependencies()
     parser, generator = c_parser.CParser(), c_generator.CGenerator()
-    pp = _preprocessor(pcpp, sources, profile, root, suffix_index)
+    pp = _preprocessor(pcpp, sources, profile, root, suffix_index, inferred=inferred)
     error = None
     try:
         deadline = _parse_deadline(timeout) if timeout is not None else contextlib.nullcontext(lambda: None)
@@ -487,6 +601,9 @@ def extract(root, rels, profile, progress=None, workers=None):
         parts = rel.split('/')
         for offset in range(len(parts)):
             suffix_index['/'.join(parts[offset:])].append(rel)
+    inferred, inference_limited = _inferred_angle_targets(sources, suffix_index)
+    if inference_limited and sources:
+        records[min(sources)]['limits'].append('C include-directory inference stopped at the static quoted-include evidence limit.')
     units = [rel for rel in sources if rel.lower().endswith('.c')]
     unit_set = set(units)
     worker_count = workers if workers is not None else (2 if len(units) >= 32 else 1)
@@ -515,7 +632,7 @@ def extract(root, rels, profile, progress=None, workers=None):
             records[tu]['limits'].append('C parse failed for %s: %s' % (tu, result['error']))
         records[tu]['limits'].extend(result['diagnostics'])
         if result['guessed_includes']:
-            records[tu]['limits'].append('C preprocessing used %s unique-path include guesses; parsed function facts may depend on unverified build include paths.' % result['guessed_includes'])
+            records[tu]['limits'].append('C preprocessing followed %s guessed include paths; parsed function facts may depend on unverified build include paths.' % result['guessed_includes'])
         if result['shims']:
             records[tu]['limits'].append('C system headers use minimal parser declarations, without ABI or library bodies: ' + ', '.join(result['shims']))
         for rel, rows in result['edges'].items():
@@ -574,14 +691,14 @@ def extract(root, rels, profile, progress=None, workers=None):
         for tu in units:
             active.add(tu)
             report('start', tu, 'translation unit')
-            result = _parse_unit(tu, sources, profile, suffix_index, root, timeout)
+            result = _parse_unit(tu, sources, profile, suffix_index, root, timeout, inferred)
             merge(result)
             finish(result, 'translation unit')
     else:
         with _result_spool() as spool_dir:
             pool = concurrent.futures.ProcessPoolExecutor(
                 max_workers=worker_count, mp_context=multiprocessing.get_context('spawn'),
-                initializer=_init_worker, initargs=(sources, profile, suffix_index, root, timeout))
+                initializer=_init_worker, initargs=(sources, profile, suffix_index, root, timeout, inferred))
             try:
                 pending, ready = {}, {}
                 submitted = merged = spool_bytes = 0
@@ -648,7 +765,7 @@ def extract(root, rels, profile, progress=None, workers=None):
         tu = min(headers - completed - set(failed))
         active.add(tu)
         report('start', tu, 'header')
-        result = _parse_unit(tu, sources, profile, suffix_index, root, timeout)
+        result = _parse_unit(tu, sources, profile, suffix_index, root, timeout, inferred)
         merge(result)
         finish(result, 'header', headers)
     for rel, record in records.items():

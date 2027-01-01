@@ -24,7 +24,6 @@ LAYOUTS = {
     'mediawiki': {'includes/MediaWiki.php': '<?php class MediaWiki {}'},
     'moodle': {'lib/moodlelib.php': '<?php // library', 'version.php': '<?php $version = 1;'},
     'opencart': {'system/engine/controller.php': '<?php abstract class Controller {}'},
-    'php_src': {'main/php.h': '#define PHPAPI\n', 'Zend/zend.h': '#define ZEND_API\n'},
     'phpbb': {'includes/constants.php': '<?php define("IN_PHPBB", true);', 'common.php': '<?php // bootstrap'},
     'prestashop': {'classes/Tools.php': '<?php class ToolsCore {}'},
     'symfony': {'bin/console': '<?php // console', 'config/bundles.php': '<?php return [];'},
