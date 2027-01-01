@@ -40,6 +40,8 @@ name plus a regular expression on the receiver as written (`$this->db`, `cursor`
 | `hook_fire` | object | Function → `action`/`filter` (hook name in argument 0). |
 | `hook_fire_methods` | object | Method → `[kind, name argument index, name suffix, receiver regex]`. |
 | `hook_add` | object | Function → kind (hook name in argument 0, callback in argument 1). |
+| `flow_return_hooks` | list | Hook fire functions whose return value comes from registered filter callbacks, such as WordPress `apply_filters`. Callback return flows are added only for these functions. |
+| `flow_mutation_hooks` | object | Hook name → `{receiver_param, methods, category}`. A method name maps to its value argument index; matching calls on the hook callback's receiver parameter are reported as mutation sites, not downstream execution. |
 | `store_read`, `store_write` | object | Function → `[kind, key arg]` / `[kind, key arg, value arg]` for stored data (second-order flows). |
 | `url_funcs` | list | Functions that build URLs (a sink category of their own). |
 | `global_objects` | object | Global variable → class, for type inference (`"$wpdb": "wpdb"`). |

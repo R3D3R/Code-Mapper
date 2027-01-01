@@ -91,9 +91,23 @@
   "apply_filters_ref_array": "filter",
   "apply_filters_deprecated": "filter"
  },
+ "flow_return_hooks": [
+  "apply_filters",
+  "apply_filters_ref_array",
+  "apply_filters_deprecated"
+ ],
  "hook_add": {
   "add_action": "action",
   "add_filter": "filter"
+ },
+ "flow_mutation_hooks": {
+  "pre_get_posts": {
+   "receiver_param": 0,
+   "methods": {
+    "set": 1
+   },
+   "category": "Query mutation (not SQL execution)"
+  }
  },
  "sinks": {
   "unserialize": "Deserialisation",
@@ -1195,7 +1209,7 @@
   ],
   [
    "Comment submission",
-   "POST wp-comments-post.php.",
+   "POST wp-comments-post.php in Core. This flowchart identifies source locations; plugin-only scans do not establish the Core request path.",
    [
     [
      "wp-comments-post.php",

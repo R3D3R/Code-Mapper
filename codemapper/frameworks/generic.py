@@ -268,15 +268,16 @@ def checks(B, parse_errors, INCLUDES, fl):
         CHECKS.append(['Superglobal reads ($_GET, $_POST, …)', tok_sg, txt['sg'], 'Text search also counts superglobals inside strings and docblocks.'])
         if RX_HF:
             CHECKS.append(['Hook fire calls (' + ', '.join(hf_names[:3]) + (' …' if len(hf_names) > 3 else '') + ')', sum(len(fa.get('hf', [])) for fa in m.FACTS), txt['hf'], 'Text search also counts mentions in strings and function_exists() checks.'])
-    mc = stat['method_resolved'] + stat['method_typed'] + stat['method_unique'] + stat['method_ambiguous'] + stat['method_external']
+    mc = stat['method_resolved'] + stat['method_typed'] + stat['method_unique'] + stat['method_ambiguous'] + stat['method_subclass'] + stat['method_external']
     CHECKS += [
         ['Plain function calls resolved to a function in the code', stat['plain_resolved'], stat['plain_resolved'] + stat['plain_builtin'], 'The rest are language built-ins or functions defined outside this code.'],
         ['Method calls on $this/self, parent and Class:: resolved', stat['method_resolved'] + stat['static_resolved'], stat['method_resolved'] + stat['static_resolved'] + stat['static_unresolved'], 'Follows inheritance, traits and imports.'],
         ['Method calls on other objects resolved by inferred type', stat['method_typed'], max(0, mc - stat['method_resolved']), 'Type from parameter hints, docblocks/annotations, local assignments (new X, foo(), X::m()), property types and the @return / return type of the producing function.'],
-        ['Override edges added for late binding', stat['override_edges'], 0, 'A call to $this->m() in a parent class also links to overrides of m() in subclasses (shown separately; weight 4 in path search).'],
+        ['Override edges added for late binding', stat['override_edges'], 0, 'Calls on a parent class can also link to methods implemented by subclasses (shown separately; weight 4 in path search).'],
+        ['Method calls with only subclass targets (runtime-dependent)', stat['method_subclass'], mc, 'The inferred receiver type lacks this method, but one or more mapped subclasses implement it.'],
         ['Method calls resolved by unique method name (probable)', stat['method_unique'], mc, 'Receiver type unknown, but only one method in the codebase has that name.'],
         ['Method calls with ambiguous name (listed, not followed by default)', stat['method_ambiguous'], mc, 'Several classes define that method; the path finder can include them as possible edges.'],
-        ['Method calls to classes outside this code', stat['method_external'], mc, 'For example built-in or vendor classes not in the analysed folder.'],
+        ['Method calls without matching in-map target', stat['method_external'], mc, 'The receiver may be external, dynamically typed, or missing a matching method in the analysed code.'],
     ]
     n_listen = sum(len(h[3]) for h in m.HOOKS)
     if n_listen:

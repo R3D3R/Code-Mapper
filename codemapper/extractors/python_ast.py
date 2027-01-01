@@ -382,7 +382,8 @@ class FnWalker:
             targs = [(i, self.tx(a)) for i, a in args]
             if lname in cx.san_methods:
                 return self.san(targs[0][1] if targs else rt, '->' + lname)
-            self.add('m', [name, recv_d.split('.')[-1] if recv_d else '?', line, self.recv_shape(recv)])
+            self.add('m', [name, recv_d.split('.')[-1] if recv_d else '?', line, self.recv_shape(recv),
+                           (recv_d + '.' if recv_d else '') + name + '()'])
             if cx.is_guard(name, True):
                 self.add('g', ['->' + name, ', '.join(src_text(a, cx.src, 60) for _, a in args), line])
             if lname in cx.sink_methods:
@@ -455,6 +456,13 @@ class FnWalker:
             return ['v', recv.id]
         if isinstance(recv, ast.Attribute) and isinstance(recv.value, ast.Name) and recv.value.id == 'self':
             return ['p', recv.attr]
+        if isinstance(recv, ast.Attribute):
+            props = []
+            while isinstance(recv, ast.Attribute) and len(props) <= 6:
+                props.insert(0, recv.attr)
+                recv = recv.value
+            if len(props) <= 6:
+                return ['chain', self.recv_shape(recv), props]
         if isinstance(recv, ast.Call):
             d = dotted(recv.func)
             if d:

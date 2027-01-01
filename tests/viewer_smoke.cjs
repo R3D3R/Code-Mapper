@@ -55,6 +55,29 @@ if (requestedExportParity && !exportParity) check(false, 'export parity map exce
 const descendants = node => [node, ...(node.children || []).flatMap(descendants)];
 
 T.TABS.forEach(([k]) => step('tab ' + k, () => { T.go(k); return T.main.children.length > 0; }));
+step('unresolved call sites stay searchable and separate from graph edges', () => {
+  if (!Array.isArray(D.unresolvedCalls) || !D.unresolvedCalls.length) return true;
+  const [fid, line, expression, reason] = D.unresolvedCalls[0];
+  if (!T.renderPath([[fid, null]]).textContent.includes('call target observations')) throw new Error('Mapped path hid unresolved calls in a function');
+  T.openFn(fid);
+  if (!ELS.dbody.textContent.includes('Call targets not established here') || !ELS.dbody.textContent.includes(String(expression))) throw new Error('Function drawer hid unresolved call source');
+  T.go('search');
+  if (!T.main.textContent.includes('Unresolved call')) throw new Error('Search did not index unresolved calls');
+  const q = descendants(T.main).find(n => n.tagName === 'input' && n.attrs.type === 'search');
+  q.value = String(reason).slice(0, 20); q.on.input();
+  if (!T.main.textContent.includes(String(reason)) || !T.main.textContent.includes(T.FILES[T.F[fid][1]][0] + ':' + line)) throw new Error('Unresolved call reason or line was not searchable');
+  T.go('acc');
+  if (!T.main.textContent.includes('Candidate lists add no graph edges')) throw new Error('Accuracy panel did not distinguish unresolved observations from edges');
+});
+step('unresolved entry dispatch remains distinct from access', () => {
+  const index = EN.findIndex(e => String(e[10] || '').startsWith('Unresolved edge:'));
+  if (index < 0) return true;
+  T.go('entry');
+  if (!T.main.textContent.includes('unresolved dispatch')) throw new Error('Entry list hid unresolved dispatch');
+  const surface = new El('div'); T.noLoginSurface(surface);
+  if (!surface.textContent.includes('access or dispatch unresolved') || !surface.textContent.includes('unresolved dispatch')) throw new Error('Surface treated candidate dispatch as confirmed reachability');
+  if (D.auth && !JSON.stringify(D.auth.entries[index].requirement).includes('Entry dispatch is not resolved statically')) throw new Error('Role analysis dropped unresolved entry dispatch');
+});
 step('flagged sink rows show bounded flow context and same-line ambiguity', () => {
   T.go('bugs');
   if (!T.main.textContent.includes('Input, filters and guards')) throw new Error('Bug classes lost sink context column');

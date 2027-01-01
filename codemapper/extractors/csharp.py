@@ -580,6 +580,8 @@ class Body:
                     rs = ['v', chain[0]]
                 elif chain and len(chain) == 2 and chain[0] == 'this':
                     rs = ['p', chain[1]]
+                elif chain and 2 <= len(chain) <= 7 and all(re.match(r'^\w+$', part) for part in chain):
+                    rs = ['chain', ['v', chain[0]], chain[1:]]
                 elif chain and len(chain) == 1 and chain[0].endswith('()'):
                     inner = chain[0][:-2]
                     if '.' in inner:
@@ -587,7 +589,7 @@ class Body:
                         rs = ['vm', rb.split('.')[-1], rm] if not rb[:1].isupper() else ['s', rb.split('.')[-1], rm]
                     else:
                         rs = ['c', inner]
-                self.add('m', [name, recv_text.split('.')[-1], line, rs])
+                self.add('m', [name, recv_text.split('.')[-1], line, rs, recv_text + '.' + name + '()'])
             key = '->' + name
         if ln in ('tostring', 'trim', 'tolower', 'toupper', 'replace', 'substring', 'split', 'join', 'concat', 'format', 'append', 'appendformat', 'tolist', 'toarray', 'first', 'firstordefault', 'single', 'singleordefault', 'where', 'select', 'getvalueordefault', 'value', 'getawaiter', 'getresult', 'result', 'configureawait', 'trimstart', 'trimend', 'padleft', 'padright', 'normalize') or (recv_t is None and ln in ('string.format', 'string.concat')):
             out = dict(recv_t or {})

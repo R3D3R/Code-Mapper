@@ -35,7 +35,7 @@ class Flows:
     def __init__(self, m):
         self.m = m
         F = m.F
-        self.FL = [m.FACTS[i].get('fl', []) for i in range(len(F))]
+        self.FL = [list(m.FACTS[i].get('fl', [])) for i in range(len(F))]
         self.RET = [tdict(m.FACTS[i].get('ret', [])) for i in range(len(F))]
         self.CAIDX = []  # Per function: (call name, line, occurrence) -> argument index -> taint map.
         for i in range(len(F)):
@@ -59,25 +59,105 @@ class Flows:
             for j in range(0, len(m.O[u]), 2):
                 d[F[m.O[u][j]][0].lower()].append(m.O[u][j])
             self.OVR.append(d)
-        # hook-firing calls per language: name -> (kind, index of the hook-name argument, ref-array style)
+        # Hook calls keep their call shape and return semantics from the profile.
         self.HOOK_FNS = {}
         for lang, p in m.profiles.items():
             d = {}
+            return_hooks = {name.lower().lstrip('\\') for name in p.get('flow_return_hooks') or []}
             for fn, kind in (p.get('hook_fire') or {}).items():
-                d[fn.lower()] = (kind, 0, fn.lower().endswith('ref_array'))
+                key = fn.lower().lstrip('\\')
+                d[('function', key)] = (kind, 0, key.endswith('ref_array'), key in return_hooks, '')
             for meth, spec in (p.get('hook_fire_methods') or {}).items():
-                d[meth.lower()] = (spec[0], int(spec[1]) if len(spec) > 1 else 0, False)
+                key = meth.lower()
+                d[('method', key)] = (spec[0], int(spec[1]) if len(spec) > 1 else 0,
+                                      False, '->' + key in return_hooks, spec[3] if len(spec) > 3 else '')
             self.HOOK_FNS[lang] = d
         self.HF_AT = [collections.defaultdict(list) for _ in F]
         for i in range(len(F)):
             for name, kind, line, *_ in m.FACTS[i].get('hf', []):
-                self.HF_AT[i][line].append(name)
+                self.HF_AT[i][line].append((name, kind))
         self.LANG = [m.lang(i) for i in range(len(F))]
         self.RETB, self.INPROG, self.EXPM = {}, set(), {}  # Return cache, active recursion, call-result cache.
         self.SINKS, self.SINK_ID = [], {}
         # Reach records: (sanitizers, hops, nextFid, callLine, nextParam, flags); flag bits: 1=override, 2=hook.
         self.REACH, self.RIN = {}, set()  # Parameter-to-sink summaries and their active recursion set.
         self.FLOWS = {}
+        self._profile_mutation_flows()
+
+    def _hook_names_at(self, u, line, kind):
+        """Use a line's hook only when its name is unambiguous for this hook kind."""
+        names = {name for name, row_kind in self.HF_AT[u].get(line, []) if row_kind == kind}
+        return list(names) if len(names) == 1 else []
+
+    def _hook_spec(self, u, name, line, occurrence):
+        """Match a recorded hook fire to this call shape and method receiver."""
+        if name.startswith('->'):
+            shape, short = 'method', name[2:].lower()
+        elif '::' not in name:
+            shape, short = 'function', name.lower().lstrip('\\')
+        else:
+            return None
+        spec = self.HOOK_FNS.get(self.LANG[u], {}).get((shape, short))
+        if not spec or not any(kind == spec[0] for _, kind in self.HF_AT[u].get(line, [])):
+            return None
+        if shape == 'method':
+            rows = [row for row in self.m.FACTS[u].get('m', [])
+                    if row[0].lower() == short and row[2] == line]
+            if self.LANG[u] == 'php':
+                rows = self._php_method_order(u, short, line, rows)
+            if rows is None or not 1 <= occurrence <= len(rows):
+                return None
+            receiver = rows[occurrence - 1][4] if len(rows[occurrence - 1]) > 4 else rows[occurrence - 1][1]
+            if spec[4]:
+                try:
+                    if not re.search(spec[4], receiver, re.I):
+                        return None
+                except re.error:
+                    return None
+        return spec
+
+    def _exact_hook_listeners(self, hook):
+        """Keep inferred dynamic hook-name matches out of return-value flows."""
+        hi = self.m.hidx.get(hook)
+        return [] if hi is None else [row[1] for row in self.m.HOOKS[hi][3] if row[1] >= 0]
+
+    def _profile_mutation_flows(self):
+        """Report configured callback mutations as observations, not downstream sinks."""
+        seen = set()
+        for lang, profile in self.m.profiles.items():
+            for hook, spec in (profile.get('flow_mutation_hooks') or {}).items():
+                hi = self.m.hidx.get(hook)
+                if hi is None or not isinstance(spec, dict):
+                    continue
+                param = spec.get('receiver_param')
+                methods = spec.get('methods') or {}
+                category = spec.get('category')
+                if not isinstance(param, int) or param < 0 or not isinstance(methods, dict) or not category:
+                    continue
+                # Only callbacks registered to this exact hook are source-backed here.
+                callbacks = set(self._exact_hook_listeners(hook))
+                for u in callbacks:
+                    if self.LANG[u] != lang or param >= len(self.m.PN[u]):
+                        continue
+                    receiver = self.m.PN[u][param]
+                    for (name, line, occurrence), args in self.CAIDX[u].items():
+                        if not name.startswith('->'):
+                            continue
+                        value_idx = methods.get(name[2:].lower())
+                        if not isinstance(value_idx, int) or value_idx < 0 or value_idx not in args:
+                            continue
+                        rows = [row for row in self.m.FACTS[u].get('m', [])
+                                if row[0].lower() == name[2:].lower() and row[2] == line]
+                        if lang == 'php':
+                            rows = self._php_method_order(u, name[2:], line, rows)
+                        if rows is None or not 1 <= occurrence <= len(rows) or rows[occurrence - 1][1] != receiver:
+                            continue
+                        key = (u, line, occurrence, hook, category, name)
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                        encoded = [[origin, sorted(sans)] for origin, sans in args[value_idx].items()]
+                        self.FL[u].append([category, name, line, [[value_idx, encoded]], 'hook ' + hook])
 
     def _php_method_order(self, u, short, line, rows):
         """Align PHP method facts (start order) with taint calls (completion order)."""
@@ -188,12 +268,23 @@ class Flows:
         self.EXPM[key] = {}
         _, name, line, k = o.rsplit('|', 3)
         args = self.CAIDX[u].get((name, int(line), int(k)), {})
-        ln = name.split('::')[-1].lstrip('->').lower()
-        hk = self.HOOK_FNS.get(self.LANG[u], {}).get(ln)
+        hk = self._hook_spec(u, name, int(line), int(k))
         out = {}
-        if hk and hk[0] == 'filter':
+        if hk and hk[0] == 'filter' and hk[3]:
             out = self.expand(u, args.get(hk[1] + 1, {}))
-        else:
+            for hook in self._hook_names_at(u, int(line), 'filter'):
+                for v in self._exact_hook_listeners(hook):
+                    for origin, sans in self.base_ret(v).items():
+                        if origin.startswith('P|'):
+                            param = int(origin[2:])
+                            if hk[2] and param != 0:
+                                continue
+                            arg = hk[1] + 1 + (0 if hk[2] else param)
+                            for source, passed_sans in self.expand(u, args.get(arg, {})).items():
+                                merge(out, {source: sans | passed_sans})
+                        else:
+                            merge(out, {origin: sans})
+        elif not hk:
             cs = self.callees(u, name, int(line), int(k))
             if cs:
                 for v in cs[:4]:
@@ -238,11 +329,12 @@ class Flows:
     def targets_of(self, u, name, line, occurrence):
         """(callee fid, arg index -> callee param index, how) for a call site."""
         ln = name.split('::')[-1].lstrip('->').lower()
-        hk = self.HOOK_FNS.get(self.LANG[u], {}).get(ln)
+        hk = self._hook_spec(u, name, line, occurrence)
         out = []
+        hooks = self._hook_names_at(u, line, hk[0]) if hk else []
         if hk and (self.HF_AT[u].get(line) or not name.startswith('->')):
             ni = hk[1]
-            for hn in self.HF_AT[u].get(line, []):
+            for hn in hooks:
                 for v in self.m.hook_listener_fids(hn):
                     if hk[2]:
                         out.append((v, (lambda i: 0 if i == 1 else None), 'hook ' + hn))

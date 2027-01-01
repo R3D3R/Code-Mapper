@@ -218,6 +218,11 @@ def build(B, guessed_includes):
                                 authenticated=authenticated, complete=False, source='builtin', evidence=[])
     roles.update((role['id'], role) for role in extracted.get('roles', []))
     _configured(B, roles, entries, scopes)
+    for entry in entries:
+        note = str(B.entries[entry['index']][10])
+        if note.startswith('Unresolved edge:'):
+            detail = note[len('Unresolved edge:'):].strip()[:200]
+            entry['requirement'] = all_of(entry['requirement'], unknown('Entry dispatch is not resolved statically: ' + detail))
     if B.opts.get('roles'):
         # A supplied snapshot replaces the same identity; defaults must not add stale grants.
         roles.update((role['id'], role) for role in load_snapshot(B.opts['roles'], scopes))

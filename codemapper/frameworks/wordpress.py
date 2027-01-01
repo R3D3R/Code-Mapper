@@ -14,6 +14,14 @@ from ..includes import split_top
 METHODS = {'WP_REST_Server::READABLE': 'GET', 'WP_REST_Server::CREATABLE': 'POST', 'WP_REST_Server::EDITABLE': 'POST, PUT, PATCH',
            'WP_REST_Server::DELETABLE': 'DELETE', 'WP_REST_Server::ALLMETHODS': 'GET, POST, PUT, PATCH, DELETE'}
 ROLE_ORDER = ['subscriber', 'contributor', 'author', 'editor', 'administrator']
+# Hooks fired by Core's wp-comments-post.php submission path; plugin-only maps cannot trace the Core side.
+COMMENT_SUBMISSION_HOOKS = {
+    'pre_comment_on_post': 'wp_handle_comment_submission, before later submission checks',
+    'preprocess_comment': 'wp_new_comment, before comment sanitization',
+    'wp_insert_comment': 'wp_insert_comment, after insertion (also fired by other callers)',
+    'comment_post': 'wp_new_comment, after insertion',
+    'comment_post_redirect': 'wp-comments-post.php, after successful submission',
+}
 
 
 def version(B):
@@ -265,21 +273,45 @@ def entries(B):
             for a in re.findall(r"'([^']+)'", mm.group(1) if mm else ''):
                 ids = [fid for fid in m.func_by['php'].get('wp_ajax_' + a.replace('-', '_'), []) if inside(fid)]
                 ajax.append([a, 0, ids[0] if ids else -1, 'wp_ajax_' + a.replace('-', '_'), m.top_of[B.fidx[ajax_path]], 0,
-                             'core (' + ('GET' if arr == 'core_actions_get' else 'POST') + (', deprecated' if 'deprecated' in arr else '') + ')'])
+                             'core (' + ('GET' if arr == 'core_actions_get' else 'POST') + (', deprecated' if 'deprecated' in arr else '') + ')', False])
     admin_post = []
     for h, rows in m.HL.items():
         for prefix, bucket, nopriv in (('wp_ajax_nopriv_', ajax, 1), ('wp_ajax_', ajax, 0), ('admin_post_nopriv_', admin_post, 1), ('admin_post_', admin_post, 0)):
-            if h.startswith(prefix) and '{' not in h and not (prefix == 'wp_ajax_' and h.startswith('wp_ajax_nopriv_')) and not (prefix == 'admin_post_' and h.startswith('admin_post_nopriv_')):
+            if h.startswith(prefix) and not (prefix == 'wp_ajax_' and h.startswith('wp_ajax_nopriv_')) and not (prefix == 'admin_post_' and h.startswith('admin_post_nopriv_')):
                 for owner, cbid, cbtxt, line, pri, kind, dyn in rows:
                     if inside(owner):
-                        bucket.append([h[len(prefix):], nopriv, cbid, cbtxt, owner, line, 'add_action'])
+                        bucket.append([h[len(prefix):], nopriv, cbid, cbtxt, owner, line, 'add_action', bool(dyn or '{' in h)])
                 break
     for a in ajax:
-        B.add_entry('AJAX action', 'admin-ajax.php?action=' + a[0], a[2], a[3], 'public' if a[1] else 'login', owner=a[4], line=a[5],
-                    note=('Registered on wp_ajax_nopriv_: logged-out visitors can call it.' if a[1] else 'Registered on wp_ajax_ only: any logged-in user (any role) can call it; capability and nonce checks are up to the handler.') + (' ' + a[6] if a[6] != 'add_action' else ''))
+        dynamic = a[7]
+        label = ('admin-ajax.php?action={dynamic} [registration: wp_ajax_' +
+                 ('nopriv_' if a[1] else '') + a[0] + ']') if dynamic else 'admin-ajax.php?action=' + a[0]
+        note = ('Registered on wp_ajax_nopriv_: logged-out visitors can call it.' if a[1] else 'Registered on wp_ajax_ only: any logged-in user (any role) can call it; capability and nonce checks are up to the handler.')
+        if dynamic:
+            note = 'Unresolved edge: the action name is built at runtime (' + a[0] + '); this registration does not establish an exact URL or prove the callback runs. ' + note
+        B.add_entry('AJAX action', label, a[2], a[3], ('public?' if dynamic else 'public') if a[1] else 'login', owner=a[4], line=a[5],
+                    note=note + (' ' + a[6] if a[6] != 'add_action' else ''))
     for a in admin_post:
-        B.add_entry('admin-post action', 'admin-post.php?action=' + a[0], a[2], a[3], 'public' if a[1] else 'login', owner=a[4], line=a[5],
-                    note='admin_post_nopriv_: logged-out visitors.' if a[1] else 'admin_post_: any logged-in user.')
+        dynamic = a[7]
+        label = ('admin-post.php?action={dynamic} [registration: admin_post_' +
+                 ('nopriv_' if a[1] else '') + a[0] + ']') if dynamic else 'admin-post.php?action=' + a[0]
+        note = 'admin_post_nopriv_: logged-out visitors.' if a[1] else 'admin_post_: any logged-in user.'
+        if dynamic:
+            note = 'Unresolved edge: the action name is built at runtime (' + a[0] + '); this registration does not establish an exact URL or prove the callback runs. ' + note
+        B.add_entry('admin-post action', label, a[2], a[3], ('public?' if dynamic else 'public') if a[1] else 'login', owner=a[4], line=a[5], note=note)
+    # A plugin-only scan has registrations but no Core caller; expose candidate ingress without inventing a graph edge.
+    if not (B.has_app_file('wp-comments-post.php') and B.has_app_file('wp-includes/comment.php')):
+        count = 0
+        for hook, source in COMMENT_SUBMISSION_HOOKS.items():
+            for owner, cbid, cbtxt, line, pri, kind, dyn in m.HL.get(hook, []):
+                if not inside(owner):
+                    continue
+                B.add_entry('Core comment dispatch summary', 'wp-comments-post.php -> ' + hook, cbid, cbtxt, 'public?',
+                            gate_text='Core settings and validation unknown', owner=owner, line=line,
+                            note='Unresolved edge: WordPress Core fires this hook in ' + source + ', but Core dispatch is absent or partial in this scan. Plugin activation, site settings, post state, and earlier validation determine whether this callback runs; no request-to-callback edge was proven.')
+                count += 1
+        if count:
+            B.limits.append('WordPress: Core comment dispatch summaries in a plugin-only or partial-Core map are candidate ingress points, not observed request-to-callback paths.')
     # XML-RPC
     xmlrpc = []
     xr = B.app_path('wp-includes/class-wp-xmlrpc-server.php')
@@ -297,7 +329,12 @@ def entries(B):
                             note='Handler calls wp_xmlrpc_server::login(): valid username and password needed; capability checks follow in the handler.' if li else 'Handler does not call login() directly: check whether it needs credentials.')
     shortcodes = [row for row in m.SHORT if inside(row[3])]
     for tag, cbid, cbtxt, owner, line in shortcodes:
-        B.add_entry('Shortcode', '[' + tag + ']', cbid, cbtxt, 'content', owner=owner, line=line, note='Runs when stored content is rendered; whoever can save that content controls the attributes.')
+        dynamic = '{' in tag
+        label = '[{dynamic}] [registration: ' + tag + ']' if dynamic else '[' + tag + ']'
+        note = 'Runs when stored content is rendered; whoever can save that content controls the attributes.'
+        if dynamic:
+            note = 'Unresolved edge: the shortcode tag is built at runtime (' + tag + '); this registration does not establish an exact tag or prove the callback runs. ' + note
+        B.add_entry('Shortcode', label, cbid, cbtxt, 'content', owner=owner, line=line, note=note)
     # blocks
     blocks = []
     for rel in B.all_files:
@@ -336,7 +373,7 @@ def entries(B):
     ix = m.fid_of('IXR_Server', 'call')
     B.add_dispatch(ix, xmlrpc, B.first_dyn_line(ix) if ix >= 0 else 0, 'calls the XML-RPC method handler (call_user_func)')
     dst = (m.func_by['php'].get('do_shortcode_tag') or [-1])[0]
-    B.add_dispatch(dst, [s[1] for s in shortcodes], B.first_dyn_line(dst) if dst >= 0 else 0, 'calls the shortcode callback (call_user_func)')
+    B.add_dispatch(dst, [s[1] for s in shortcodes if '{' not in s[0]], B.first_dyn_line(dst) if dst >= 0 else 0, 'calls the shortcode callback (call_user_func)')
     wb = m.fid_of('WP_Block', 'render')
     B.add_dispatch(wb, [b[2] for b in blocks], B.first_dyn_line(wb) if wb >= 0 else 0, 'calls the block type render_callback (call_user_func)')
     for rel, rows, note in (('wp-admin/admin-ajax.php', ajax, 'fires wp_ajax_{action} / wp_ajax_nopriv_{action}'), ('wp-admin/admin-post.php', admin_post, 'fires admin_post_{action} / admin_post_nopriv_{action}')):
@@ -344,7 +381,7 @@ def entries(B):
         if rel in B.fidx:
             tf = m.top_of[B.fidx[rel]]
             hl = [l for name, kind, l, dyn, *_ in m.FACTS[tf].get('hf', []) if dyn]
-            B.add_dispatch(tf, [a[2] for a in rows], hl[0] if hl else 1, note)
+            B.add_dispatch(tf, [a[2] for a in rows if not a[7]], hl[0] if hl else 1, note)
     cron_path = B.app_path('wp-cron.php')
     if cron_path in B.fidx:
         tf = m.top_of[B.fidx[cron_path]]

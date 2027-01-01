@@ -152,11 +152,36 @@ function locOf(id, line){ const t = FILES[F[id][1]][0] + ':' + (line || F[id][2]
 function includeStatus([, , target, , dynamic, guessed]){ return (guessed ? 'path guessed' : target < 0 ? 'unresolved' : 'resolved') + (dynamic ? ' · dynamic expression' : ''); }
 function includeBadge(row){ return h('span', {class:'pill ' + (row[2] < 0 ? 'p-warn' : 'p-tag')}, includeStatus(row)); }
 function hookLink(hi){ return h('button', {class:'lk', onclick: e => { e.stopPropagation(); openHook(hi); }}, HK[hi][0]); }
+const UNRESOLVED_CALLS = Array.isArray(D.unresolvedCalls) ? D.unresolvedCalls.filter(row => Array.isArray(row) && Number.isInteger(row[0]) && row[0] >= 0 && row[0] < F.length) : [];
+const UNRESOLVED_OMITTED = Math.max(0, Number(D.unresolvedCallsOmitted) || 0);
+const UNRESOLVED_EXTERNAL = UNRESOLVED_CALLS.filter(row => row[3] === 'external function').length;
+const UNRESOLVED_REVIEW = UNRESOLVED_CALLS.length - UNRESOLVED_EXTERNAL;
+let UNRESOLVED_BY_FN;
+function unresolvedByFn(){ if (UNRESOLVED_BY_FN) return UNRESOLVED_BY_FN;
+  const index = new Map(); UNRESOLVED_CALLS.forEach(row => { if (!index.has(row[0])) index.set(row[0], []); index.get(row[0]).push(row); });
+  UNRESOLVED_BY_FN = index; return index; }
+function unresolvedBadge(id){ const rows = unresolvedByFn().get(id) || []; if (!rows.length) return null;
+  const external = rows.every(row => row[3] === 'external function');
+  return h('span', {class:'pill ' + (external ? 'p-tag' : 'p-warn'), title:'Call target certainty varies; open the function for source locations and reasons.'},
+    (external ? 'outside source ' : 'unresolved calls ') + rows.length); }
+function unresolvedCallRows(rows){ return list(rows, ([fid, line, expression, reason, candidates]) => h('div', {class:'row'},
+  h('span', {class:'pill ' + (reason === 'external function' ? 'p-tag' : 'p-warn'), style:'margin-left:0'}, reason || 'target unresolved'),
+  locOf(fid, line), h('code', null, String(expression || '(dynamic call)').slice(0, 320)),
+  Array.isArray(candidates) && candidates.length ? h('span', {class:'meta'}, 'Candidate sample' + (candidates.length > 6 ? ' (first 6 of ' + candidates.length + ' stored)' : '') + ': ', candidates.slice(0, 6).filter(id => Number.isInteger(id) && id >= 0 && id < F.length).map(id => h('span', null, fnLink(id), ' '))) : null),
+  'No unresolved call sites recorded here.'); }
+function unresolvedPathRows(ids){ const found = [], seen = new Set(); for (const id of ids){
+  if (seen.has(id)) continue; seen.add(id); found.push(...(unresolvedByFn().get(id) || [])); }
+  return found; }
+function entryEdgeBadge(e){ if (String(e[10] || '').startsWith('Unresolved edge:'))
+    return h('span', {class:'pill p-warn', title:e[10]}, 'unresolved dispatch');
+  if (e[3] < 0) return h('span', {class:'pill p-warn', title:e[4] || 'Handler target is not established'}, 'unresolved handler');
+  return null; }
 const sinceNew = id => !!D.version && (F[id][6] || '').startsWith(D.version);
 function badges(id){ const out = []; if (sinceNew(id)) out.push(h('span', {class:'pill p-new'}, 'new in ' + D.version));
   else if (D.changed[id]) out.push(h('span', {class:'pill p-new', title: D.changed[id].map(c => c[0] + ': ' + c[1]).join('\n')}, 'changed in ' + D.version));
   const r = ROLES().get(id); if (r) out.push(h('span', {class:'pill p-warn', title: r.join('\n')}, 'entry point'));
   if (!isTop(id) && D.G[id].length) out.push(h('span', {class:'pill p-tag'}, 'checks seen'));
+  const unresolved = unresolvedBadge(id); if (unresolved) out.push(unresolved);
   return out; }
 
 /* ---------------- derived indexes (lazy) ---------------- */
@@ -185,7 +210,7 @@ function hookFirers(hi){ const out = []; [hi, ...HK[hi][4]].forEach(j => HK[j][2
 
 /* ---------------- entry gates: how an attacker reaches an entry point, and checks seen along a path ---------------- */
 let _gates, _incGuards = new Map();
-const LVL = {public: ['p-bad', 'no login'], 'public?': ['p-bad', 'no access rule found'], login: ['p-warn', 'login required'], perm: ['p-warn', 'permission check'], token: ['p-warn', 'API token / credentials'], content: ['p-tag', 'stored content'], internal: ['p-tag', 'internal'], file: ['p-tag', 'direct request'], guess: ['p-tag', 'guessed (routing not read)'], process: ['p-tag', 'process entry'], library: ['p-tag', 'library API candidate']};
+const LVL = {public: ['p-bad', 'no login'], 'public?': ['p-warn', 'access unresolved'], login: ['p-warn', 'login required'], perm: ['p-warn', 'permission check'], token: ['p-warn', 'API token / credentials'], content: ['p-tag', 'stored content'], internal: ['p-tag', 'internal'], file: ['p-tag', 'direct request'], guess: ['p-tag', 'guessed (routing not read)'], process: ['p-tag', 'process entry'], library: ['p-tag', 'library API candidate']};
 const lvlOf = k => LVL[k] || ['p-tag', k];
 const loginRx = D.capcfg.loginRx ? new RegExp(D.capcfg.loginRx, 'i') : null, nonceRx = D.capcfg.nonceRx ? new RegExp(D.capcfg.nonceRx, 'i') : null;
 function incGuards(fid){ /* guards in the top-level code of fid and of every file it includes (transitively) */
@@ -203,6 +228,7 @@ function GATES(){ if (_gates) return _gates; _gates = new Map(); const add = (id
 const guardCode = (g, a) => h('code', null, g + '(' + a + ')');
 function gateRow(x){ const [cls, lab] = lvlOf(x.lvl);
   const r = h('div', {class:'row'}, h('span', {class:'pill ' + cls, style:'margin-left:0'}, lab), h('b', null, x.k), h('code', null, x.t));
+  if (String(x.note || '').startsWith('Unresolved edge:')) r.append(h('span', {class:'pill p-warn', title:x.note}, 'unresolved dispatch'));
   if (x.perm >= 0 || x.permText){ r.append(h('span', {class:'meta'}, 'gate:'), x.perm >= 0 ? fnLink(x.perm) : h('code', null, x.permText)); }
   if (x.ri !== undefined){ const rt = D.routes[x.ri]; if (rt && rt.batch) r.append(h('span', {class:'pill p-warn', title:'allow_batch v1: also callable through POST /batch/v1'}, 'batch')); r.append(h('button', {class:'lk', onclick: e => { e.stopPropagation(); openRoute(x.ri); }}, 'details')); }
   const rows = [r, h('div', {class:'row meta'}, x.note)];
@@ -260,7 +286,8 @@ function search(start, dir, o, maxCost, stopAt){
 function pathTo(par, node){ const p = []; let cur = node; while (cur !== undefined && cur !== null){ const e = par.get(cur); p.push([cur, e ? e[1] : null]); cur = e ? e[0] : null; } return p; }
 function renderPath(nodes){ const box = h('div', {class:'path'});
   nodes.forEach(([id, why], i) => { if (i) box.append(h('span', {class:'via'}, '→ ' + (nodes[i - 1][1] || '') + ' →')); box.append(fnLink(id), ...badges(id)); });
-  return h('div', null, box, gateBox(nodes)); }
+  const unresolved = unresolvedPathRows(nodes.map(([id]) => id));
+  return h('div', null, box, unresolved.length ? h('p', {class:'meta'}, unresolved.length + ' call target observations in functions on this mapped path. Their branch relationship to the path is unknown; inspect each function before treating the path as complete.') : null, gateBox(nodes)); }
 
 /* ---------------- header ---------------- */
 document.getElementById('pname').textContent = D.name; document.getElementById('ver').textContent = D.version || '';
@@ -268,6 +295,11 @@ document.title = D.name + (D.version ? ' ' + D.version : '') + ' - code map';
 document.getElementById('subline').textContent = 'Generated ' + D.generated + ' by Code-Mapper from ' + (D.langs.join(', ') || 'source') + ' code' + (D.frameworks.length ? ' (' + D.frameworks.join(', ') + ')' : '') + '. The code is parsed, never run. '
   + 'Every path is relative to the analysed folder, so the map works with any copy of the same release.' + (REFCFG ? ' Function and hook names link to the ' + REFCFG.name + '.' : '');
 Object.entries(D.totals).forEach(([k, v]) => document.getElementById('stats').append(h('span', {class:'stat'}, k + ': ', h('b', null, fmt(v)))));
+if (Array.isArray(D.unresolvedCalls)) document.getElementById('stats').append(...[
+  h('span', {class:'stat p-warn', title:'Source call sites with uncertain or missing in-map targets. These observations are not graph edges; inspect Search for source locations.'},
+    'Call sites needing target review: ', h('b', null, fmt(UNRESOLVED_REVIEW))),
+  h('span', {class:'stat', title:'Functions called outside the scanned source include built-ins and dependencies.'}, 'Calls outside source: ', h('b', null, fmt(UNRESOLVED_EXTERNAL))),
+  UNRESOLVED_OMITTED ? h('span', {class:'stat p-warn', title:'Additional eligible call observations omitted by the 10,000-row cap.'}, 'Call observations omitted: ', h('b', null, fmt(UNRESOLVED_OMITTED))) : null].filter(Boolean));
 const pageHeader = document.getElementById('pageHeader'), toTop = document.getElementById('toTop');
 function updateHeaderHeight(){ if (document.documentElement && document.documentElement.style && document.documentElement.style.setProperty)
   document.documentElement.style.setProperty('--header-height', pageHeader.getBoundingClientRect().height + 'px'); }
@@ -332,6 +364,9 @@ function openFn(id){
     list(D.S[id], ([k, key, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, k), key ? h('code', null, key) : null)),
     H5('Security-relevant calls (' + D.K[id].length + ')'),
     list(D.K[id], ([c, w, l, t]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), h('span', {class:'cat'}, c), h('code', null, t))),
+    Array.isArray(D.unresolvedCalls) ? H5('Call targets not established here (' + (unresolvedByFn().get(id) || []).length + ')') : null,
+    Array.isArray(D.unresolvedCalls) ? h('p', {class:'hint'}, 'The runtime target is not fully established at these call sites. Some possible targets may also have static graph edges. Candidate samples are inspection hints and add no edges; at most 16 IDs are stored per site. Outside-source calls may be framework or built-in functions.') : null,
+    Array.isArray(D.unresolvedCalls) ? unresolvedCallRows(unresolvedByFn().get(id) || []) : null,
     H5('Calls (' + D.C[id].length / 2 + ')'),
     list(pairs(D.C[id]), ([v, l]) => h('div', {class:'row'}, h('span', {class:'ln'}, l), fnLink(v), ...badges(v))),
     D.Q[id].length ? H5((FILES[f[1]][3] === 'c' ? 'C call alternatives - multiple matching definitions (' : 'Probable calls - receiver type unknown, unique method name (') + D.Q[id].length / 2 + ')') : null,
@@ -475,11 +510,13 @@ function sinkCell(sid){ const s = SINK[sid]; return h('span', null, h('span', {c
 function renderChain(steps, sid){ const s = SINK[sid];
   const box = h('div', {class:'path'});
   steps.forEach(([id, why], i) => { if (id < 0){ box.append(h('span', {class:'via'}, '… (chain beyond this step not stored)')); return; }
-    box.append(fnLink(id)); if (why) box.append(h('span', {class:'via'}, '→ ' + why + ' →')); });
+    box.append(fnLink(id), unresolvedBadge(id)); if (why) box.append(h('span', {class:'via'}, '→ ' + why + ' →')); });
   box.append(h('span', {class:'via'}, '→ at line ' + s[1] + ':'), sinkCell(sid));
   return box; }
 function openFlow(i){
   const r = D.flows[i], s = SINK[r[2]];
+  const chain = chainFrom(r[1], r[4], r[5], r[6], r[2]);
+  const unresolved = unresolvedPathRows([...chain.map(([fid]) => fid), s[0]]);
   setLink('flow=' + i);
   const reach = h('div');
   const srcLines = (D.S[r[1]] || []).filter(x => r[0].includes(x[1] || '\u0000')).map(x => x[2]);
@@ -502,7 +539,9 @@ function openFlow(i){
         h('span', {class:'meta'}, 'line ' + line + (line >= s[1] ? ' - not established before this sink' : ' - branch relationship unknown')))),
       ...outputSites.map(([, line, context, labels, text]) => h('div', {class:'row'}, h('span', {class:'cat'}, 'output context: ' + context), h('code', null, String(text).slice(0, 300)), h('span', {class:'meta'}, labels.map(outLabel).join(', ')))),
       ...sqlSites.map(([, line, call, parts]) => h('div', {class:'row'}, h('span', {class:'cat'}, 'SQL expression'), h('code', null, String(call).slice(0, 300)), h('span', {class:'meta'}, parts.slice(0, 6).join(', '))))),
-    H5('Chain'), renderChain(chainFrom(r[1], r[4], r[5], r[6], r[2]), r[2]),
+    H5('Chain'), renderChain(chain, r[2]),
+    unresolved.length ? h('div', {class:'box'}, h('b', null, 'Unresolved calls in chain functions (' + unresolved.length + ')'),
+      h('p', {class:'meta'}, 'These call sites may be on another branch. Their relationship to this data-flow witness is unknown; candidate targets are inspection hints only.'), unresolvedCallRows(unresolved)) : null,
     h('p', {class:'meta'}, 'Sanitisers are the escaping, sanitising or casting functions applied anywhere along the chain. A listed sanitiser may not suit the sink (' + T('sanitiser_caveat', 'for example HTML escaping before SQL') + '). Read the code to confirm.'),
     h('div', {class:'toolbar'},
       h('button', {class:'btn', onclick: () => findEntries(r[1], reach)}, 'Which entry points reach ' + fnName(r[1]) + '?'),
@@ -620,6 +659,8 @@ function siteContextCell(fid, line, kind, category, detail){ const ctx = siteCon
   const location = ctx.ambiguous ? 'Same-line mapping ambiguous; linked flows are candidates only'
     : ctx.matches === 1 ? 'One mapped sink at this source location' : 'No matching mapped flow sink at this source location';
   return h('div', {class:'meta'},
+    ctx.ambiguous ? h('span', {class:'pill p-warn', style:'margin-left:0'}, 'sink match ambiguous') : ctx.matches !== 1 ? h('span', {class:'pill p-warn', style:'margin-left:0'}, 'flow sink not linked') : null,
+    unresolvedByFn().has(fid) ? h('span', {title:'Open the function to inspect call sites. They may be on another branch.'}, unresolvedBadge(fid)) : null,
     h('div', null, location),
     h('div', null, 'Input: ' + (ctx.inputs.length ? ctx.inputs.join(', ') + (ctx.total > ctx.ids.length ? ' (first witnesses shown)' : '') : 'no linked input witness')),
     h('div', null, 'Recorded filters: ' + (ctx.filters.length ? ctx.filters.join(', ') + ' (shown witnesses)' : 'no linked filter witness')),
@@ -713,7 +754,7 @@ function openRoute(ri){
   show(r.path || (eps[0] && eps[0][1]) || 'Entry point', [
     h('div', {class:'kv'}, ...kv),
     ...eps.map(e => h('div', {class:'box', style:'margin:8px 0'},
-      h('div', null, h('b', null, e[2] || e[0]), ' ', h('span', {class:'meta'}, 'handler '), fnLink(e[3], e[3] >= 0 ? null : e[4]), e[8] >= 0 ? h('span', {class:'meta'}, ' · registered at ') : null, e[8] >= 0 ? locOf(e[8], e[9]) : null),
+      h('div', null, h('b', null, e[2] || e[0]), ' ', entryEdgeBadge(e), h('span', {class:'meta'}, ' handler '), fnLink(e[3], e[3] >= 0 ? null : e[4]), e[8] >= 0 ? h('span', {class:'meta'}, ' · registered at ') : null, e[8] >= 0 ? locOf(e[8], e[9]) : null),
       ...gateRow({k: e[0], t: (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], lvl: e[5], perm: e[6], permText: e[7], note: e[10]}),
       D.routes[e[11]] && (D.routes[e[11]].args || D.routes[e[11]].argsSchema >= 0) ? [H5('Arguments'), argsBox(D.routes[e[11]].args, D.routes[e[11]].argsSchema)] : null)),
     r.schema !== undefined && r.schema >= 0 ? H5('Item schema fields (' + (D.schema[r.schema] || []).length + ')') : null, r.schema !== undefined && r.schema >= 0 ? schemaTable(r.schema) : null,
@@ -735,9 +776,10 @@ function noLoginSurface(box){
     const score = [...cats.entries()].reduce((a, [c, [n, d]]) => Math.max(a, (RISK[c] || 1) * 3 - d), 0);
     rows.push([id, g, cats, fl, par.size, score]); }));
   rows.sort((a, b) => b[5] - a[5] || b[3] - a[3]);
-  box.replaceChildren(h('p', {class:'meta'}, rows.length + ' entry points that need no login (as registered), have no access rule found, are files a web server runs directly, or whose permission gate has no check inside it. Reach follows calls and includes (not hooks, overrides or dispatchers) up to weight 30' + (boot.size ? ', and leaves out the shared bootstrap every request runs' : '') + '.'),
-    filterTable(['Entry point', 'Gate', 'Security-relevant calls reachable', 'Unsanitised request flows in reach', 'Functions reached', ''], rows, ([id, g, cats, fl, n]) => h('tr', null,
-      h('td', null, fnLink(id), h('div', {class:'meta'}, g.k + ' ' + g.t)), h('td', null, h('span', {class:'pill ' + lvlOf(g.lvl)[0], style:'margin-left:0'}, g.lvl === 'perm' ? 'gate has no check inside' : lvlOf(g.lvl)[1])),
+  const uncertain = rows.filter(([, g]) => g.lvl === 'public?' || String(g.note || '').startsWith('Unresolved edge:')).length;
+  box.replaceChildren(h('p', {class:'meta'}, rows.length + ' candidate entry points (' + uncertain + ' with access or dispatch unresolved): no login as registered, access unresolved, direct files, or permission gates with no check seen inside. Scores rank mapped call reach from each candidate; they do not prove the candidate is anonymously reachable. Reach follows calls and includes (not hooks, overrides or dispatchers) up to weight 30' + (boot.size ? ', and leaves out the shared bootstrap every request runs' : '') + '.'),
+    filterTable(['Entry point', 'Gate / dispatch', 'Security-relevant calls in mapped reach', 'Unsanitised request flows in mapped reach', 'Functions reached', ''], rows, ([id, g, cats, fl, n]) => h('tr', null,
+      h('td', null, fnLink(id), h('div', {class:'meta'}, g.k + ' ' + g.t)), h('td', null, h('span', {class:'pill ' + lvlOf(g.lvl)[0], style:'margin-left:0'}, g.lvl === 'perm' ? 'no check seen inside gate' : lvlOf(g.lvl)[1]), String(g.note || '').startsWith('Unresolved edge:') ? h('span', {class:'pill p-warn', title:g.note}, 'unresolved dispatch') : null),
       h('td', null, [...cats.entries()].sort((a, b) => ((RISK[b[0]] || 1) * 3 - b[1][1]) - ((RISK[a[0]] || 1) * 3 - a[1][1])).slice(0, 6).map(([c, [k, d]]) => h('span', {class:'cat', style:'margin:1px;display:inline-block', title: k + ' call sites; nearest at path weight ' + d}, c + ' ×' + k + ' @' + d))),
       h('td', null, String(fl)), h('td', null, n),
       h('td', null, h('button', {class:'lk', onclick: () => { CONN.from = id; CONN.to = null; go('conn'); }}, 'use as path start'))), 'Filter…'));
@@ -912,9 +954,9 @@ R.flows = () => {
 };
 
 R.entry = () => {
-  main.append(h('p', {class:'hint'}, 'Every way into the code found statically, with the function that handles it and the gate in front of it. "No login" means the registration itself lets anonymous visitors in; "permission check" means a callback, attribute or requirement decides; "guessed" means routing was not read, so the method only looks like an action.'));
+  main.append(h('p', {class:'hint'}, 'Entry registrations and candidate handlers found statically. "No login" describes the registration; "permission check" means a callback, attribute or requirement decides; "unresolved dispatch" means the runtime route to the handler was not established. A guessed action or unresolved handler is a candidate, not confirmed reachability.'));
   const nl = h('div');
-  main.append(h('h2', null, 'Unauthenticated surface'), h('p', {class:'hint'}, 'Entry points an anonymous visitor may reach, ranked by the riskiest security-relevant call they reach, discounted by how far away it is (the @number is the path weight of the nearest one). Computing it runs a path search from each one (a few seconds on large code).'),
+  main.append(h('h2', null, 'Potential unauthenticated surface'), h('p', {class:'hint'}, 'Candidate entry points with public or uncertain access, ranked by security-relevant calls in mapped reach. The @number is the path weight of the nearest call. Unresolved dispatch is labeled separately. Computing it runs a path search from each candidate (a few seconds on large code).'),
     h('div', {class:'toolbar'}, h('button', {class:'btn', onclick: () => noLoginSurface(nl)}, 'Compute unauthenticated surface')), nl);
   const kinds = new Map(); EN.forEach((e, i) => { if (!kinds.has(e[0])) kinds.set(e[0], []); kinds.get(e[0]).push(i); });
   const order = [...kinds.keys()].sort((a, b) => (a === 'Controller action (guessed)') - (b === 'Controller action (guessed)') || (a === 'Entry file') - (b === 'Entry file') || kinds.get(b).length - kinds.get(a).length);
@@ -924,7 +966,7 @@ R.entry = () => {
     const lv = new Map(); ids.forEach(i => { const g = (GATES().get(EN[i][3]) || []).find(x => x.ei === i); lv.set(i, g ? g.lvl : EN[i][5]); });
     main.append(h('h2', {id}, k + ' (' + ids.length + ')'));
     main.append(filterTable(['Access', 'Name / path', 'Method', 'Handler', 'Gate', 'Registered at'], ids, i => { const e = EN[i];
-      return h('tr', null, h('td', null, h('span', {class:'pill ' + lvlOf(lv.get(i))[0], style:'margin-left:0', title: e[10]}, lvlOf(lv.get(i))[1])),
+      return h('tr', null, h('td', null, h('span', {class:'pill ' + lvlOf(lv.get(i))[0], style:'margin-left:0', title: e[10]}, lvlOf(lv.get(i))[1]), entryEdgeBadge(e)),
         h('td', null, e[11] >= 0 ? h('button', {class:'lk', onclick: () => openRoute(e[11])}, e[1]) : h('code', null, e[1]), e[11] >= 0 && D.routes[e[11]].batch ? h('span', {class:'pill p-warn', title:'allow_batch v1'}, 'batch') : null, e[11] >= 0 && D.routes[e[11]].controller ? h('div', {class:'meta'}, D.routes[e[11]].controller) : null),
         h('td', null, e[2] ? h('code', null, e[2]) : ''), h('td', null, fnLink(e[3], e[3] >= 0 ? null : (e[4] || 'unresolved'))),
         h('td', null, e[6] >= 0 ? fnLink(e[6]) : e[7] ? h('code', null, e[7]) : ''), h('td', null, e[8] >= 0 ? locOf(e[8], e[9]) : '')); }, 'Filter by name, path, method, handler…', 1500)); });
@@ -1094,13 +1136,13 @@ function authCoverage(auth){
       h('p', {class:'hint'}, category.detail), category.groups.map(authNoticeDetails))),
     !groups.length ? h('p', {class:'hint'}, 'No additional analysis notices were reported. Static analysis still cannot establish deployed access on its own.') : null);
 }
-const EDGE_LABELS = {call:['Exact target', 'Resolved call'], include:['Exact target', 'Resolved include'], incguess:['Guessed target', 'Include path guess'],
+const EDGE_LABELS = {call:['Resolved static target', 'Resolved call'], include:['Resolved static target', 'Resolved include'], incguess:['Guessed target', 'Include path guess'],
   probable:['Guessed target', 'Probable call'], override:['Runtime-dependent', 'Possible override'], dispatch:['Runtime-dependent', 'Dispatcher registration'],
   ref:['Runtime-dependent', 'Callback reference'], hook:['Runtime-dependent', 'Hook callback'], ambiguous:['Guessed target', 'Ambiguous method']};
 function edgeLabel(edge){ return EDGE_LABELS[edge.kind] || ['Runtime-dependent', edge.kind]; }
 function edgeSummary(row){ const counts = {exact:0, guessed:0, runtime:0};
-  for (const edge of row.edges || []){ const label = edgeLabel(edge)[0]; counts[label === 'Exact target' ? 'exact' : label === 'Guessed target' ? 'guessed' : 'runtime']++; }
-  return (row.edges || []).length ? [counts.exact + ' exact target', counts.guessed + ' guessed target', counts.runtime + ' runtime-dependent'].filter(x => !x.startsWith('0 ')).join(', ') : 'Direct entry to selected function or operation';
+  for (const edge of row.edges || []){ const label = edgeLabel(edge)[0]; counts[label === 'Resolved static target' ? 'exact' : label === 'Guessed target' ? 'guessed' : 'runtime']++; }
+  return (row.edges || []).length ? [counts.exact + ' resolved static target', counts.guessed + ' guessed target', counts.runtime + ' runtime-dependent'].filter(x => !x.startsWith('0 ')).join(', ') : 'Direct entry to selected function or operation';
 }
 function guardSummary(row){ const guards = row.guardPlacements || [];
   return guards.length ? guards.filter(g => g.placement === 'on_path').length + ' on this path, ' + guards.filter(g => g.placement === 'another_branch').length + ' on another branch, ' + guards.filter(g => g.placement === 'unknown').length + ' unknown'
@@ -1131,7 +1173,9 @@ function openAuthPath(row){
     const roles = (D.auth.roles || []).filter(r => row.profileIds.includes(r.id));
     const steps = h('div', {class:'path'});
     row.nodes.forEach((fid, i) => { if (i){ const edge = row.edges[i - 1], label = edgeLabel(edge); steps.append(h('span', {class:'via'}, '→ ' + label[1] + (edge.line ? ' at line ' + edge.line : '') + ' →',
-      h('span', {class:'pill ' + (label[0] === 'Exact target' ? 'p-tag' : 'p-warn')}, label[0]))); } steps.append(fnLink(fid)); });
+      h('span', {class:'pill ' + (label[0] === 'Resolved static target' ? 'p-tag' : 'p-warn')}, label[0]))); } steps.append(fnLink(fid), unresolvedBadge(fid)); });
+    const unresolved = unresolvedPathRows(row.nodes);
+    const entry = EN[row.entryIndex];
     const flows = row.target && row.target.sink !== undefined ? D.flows.map((r, i) => [r, i]).filter(([r]) => r[2] === row.target.sink) : [];
     const inputs = [...new Set(flows.map(([r]) => srcLabel(r[0])))].slice(0, 6);
     const filters = [...new Set(flows.flatMap(([r]) => SANS[r[3]]))].slice(0, 6);
@@ -1143,8 +1187,11 @@ function openAuthPath(row){
       Object.keys(row.contextFacts || {}).length ? H5('Supplied resource and request facts') : null,
       ...Object.entries(row.contextFacts || {}).map(([name, value]) => h('div', {class:'row'}, h('code', null, name + ' = ' + JSON.stringify(value)))),
       h('p', {class:'hint'}, 'This is a static path under the selected role and context facts. Default role definitions may differ from a deployed application.'),
-      H5('Entry registration'), h('div', {class:'row'}, h('code', null, row.entryLabel), h('span', {class:'meta'}, 'registration ' + row.entryIndex)),
+      H5('Entry registration'), h('div', {class:'row'}, h('code', null, row.entryLabel), entry ? entryEdgeBadge(entry) : null, h('span', {class:'meta'}, 'registration ' + row.entryIndex)),
       H5('Path'), steps,
+      unresolved.length ? h('div', {class:'box'}, h('b', null, 'Call target observations in path functions (' + unresolved.length + ')'),
+        h('p', {class:'meta'}, 'These call sites may occur on another branch; their relationship to this path is unknown. The candidate list adds no graph edges, though some targets may have separate static edges.'),
+        unresolvedCallRows(unresolved)) : null,
       row.line ? h('div', {class:'row'}, 'Target operation: ', locOf(row.fid, row.line), row.target.category ? h('span', {class:'cat'}, row.target.category) : null) : null,
       h('div', {class:'box'}, h('b', null, 'Selected path and sink context'),
         h('div', {class:'row'}, 'Edges: ', h('span', {class:'meta'}, edgeSummary(row))),
@@ -1181,10 +1228,10 @@ function authResults(result){
     });
     body.replaceChildren(...selected.slice(0, 300).map(row => h('tr', null,
       h('td', null, authStatus(row.status)), h('td', null, reviewBadge(row)), h('td', null, row.profileLabels.join(' + ')),
-      h('td', null, h('code', null, row.entryLabel)),
+      h('td', null, h('code', null, row.entryLabel), EN[row.entryIndex] ? entryEdgeBadge(EN[row.entryIndex]) : null),
       h('td', null, fnLink(row.fid), row.line ? h('span', {class:'meta'}, ':' + row.line) : null,
         row.target && row.target.category ? h('div', {class:'meta'}, row.target.category) : null,
-        h('div', {class:'meta'}, edgeSummary(row)), h('div', {class:'meta'}, guardSummary(row))),
+        h('div', {class:'meta'}, edgeSummary(row)), unresolvedPathRows(row.nodes).length ? h('span', {class:'pill p-warn'}, 'unresolved calls in path functions') : null, h('div', {class:'meta'}, guardSummary(row))),
       h('td', null, h('button', {class:'btn', onclick:() => openAuthPath(row)}, 'Path & evidence')))));
     count.textContent = selected.length + ' of ' + rows.length + (selected.length > 300 ? ' (first 300 shown)' : '');
   };
@@ -1374,14 +1421,19 @@ function buildIndex(){ if (INDEX) return INDEX; INDEX = [];
   F.forEach((f, i) => { if (!isTop(i)) INDEX.push(['Function', fnName(i), () => openFn(i), fnLoc(i)]); });
   CL.forEach((c, i) => INDEX.push([c[0][0].toUpperCase() + c[0].slice(1), c[1], () => openClass(i), FILES[c[2]][0] + ':' + c[3]]));
   HK.forEach((x, i) => INDEX.push(['Hook', x[0], () => openHook(i), '']));
-  EN.forEach(e => INDEX.push(['Entry point', e[0] + ': ' + (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], () => e[11] >= 0 ? openRoute(e[11]) : e[3] >= 0 && openFn(e[3]), e[3] >= 0 ? fnLoc(e[3]) : (e[4] || '')]));
+  EN.forEach(e => { const loc = e[8] >= 0 ? FILES[F[e[8]][1]][0] + ':' + e[9] : e[3] >= 0 ? fnLoc(e[3]) : '';
+    INDEX.push(['Entry point', e[0] + ': ' + (e[2] && e[2] !== '?' ? e[2] + ' ' : '') + e[1], () => e[11] >= 0 ? openRoute(e[11]) : e[3] >= 0 && openFn(e[3]), loc,
+      [e[0], e[1], e[2], e[4], e[10], loc].join(' '), null, String(e[10] || '').startsWith('Unresolved edge:') ? 'unresolved dispatch' : e[3] < 0 ? 'unresolved handler' : '']); });
+  UNRESOLVED_CALLS.forEach(row => { const [fid, line, expression, reason, candidates] = row, loc = FILES[F[fid][1]][0] + ':' + line;
+    INDEX.push(['Unresolved call', expression || '(dynamic call)', () => openFn(fid), loc,
+      [expression, reason, loc, fnName(fid), ...(Array.isArray(candidates) ? candidates.filter(id => Number.isInteger(id) && id >= 0 && id < F.length).slice(0, 6).map(fnName) : [])].join(' '), null, reason]); });
   D.includes.forEach((row, i) => { const [owner, line, target, expr] = row, loc = FILES[F[owner][1]][0] + ':' + line;
     INDEX.push(['Include', expr, () => openInclude(i), loc, [expr, target >= 0 ? FILES[target][0] : '', fnName(owner), loc, includeStatus(row)].join(' '), row]); });
   return INDEX; }
 R.search = () => {
-  const types = ['File', 'Function', 'Class', 'Interface', 'Trait', 'Enum', 'Struct', 'Record', 'Module', 'Hook', 'Entry point', 'Include'].filter(t => buildIndex().some(x => x[0] === t));
+  const types = ['File', 'Function', 'Class', 'Interface', 'Trait', 'Enum', 'Struct', 'Record', 'Module', 'Hook', 'Entry point', 'Include', 'Unresolved call'].filter(t => buildIndex().some(x => x[0] === t));
   const on = new Set(types);
-  const q = h('input', {type:'search', placeholder:'Search names, paths and include expressions…', oninput: () => draw()});
+  const q = h('input', {type:'search', placeholder:'Search names, paths, includes and unresolved calls…', oninput: () => draw()});
   const bar = h('div', {class:'toolbar'}, q);
   types.forEach(t => { const cb = h('input', {type:'checkbox', onchange: e => { e.target.checked ? on.add(t) : on.delete(t); draw(); }}); cb.checked = true; bar.append(h('label', null, cb, t)); });
   const tb = h('tbody'), info = h('p', {class:'meta'});
@@ -1390,7 +1442,8 @@ R.search = () => {
   function draw(){ const qq = (q.value || '').trim().toLowerCase(); if (qq.length < 2){ tb.replaceChildren(); info.textContent = 'Type at least 2 characters.'; return; }
     const r = buildIndex().filter(x => on.has(x[0]) && (x[4] || x[1]).toLowerCase().includes(qq));
     r.sort((a, b) => (a[1].toLowerCase().replace(/\(\)$/, '').endsWith(qq) ? -1 : 0) - (b[1].toLowerCase().replace(/\(\)$/, '').endsWith(qq) ? -1 : 0) || a[1].length - b[1].length);
-    tb.replaceChildren(...r.slice(0, 400).map(x => h('tr', null, h('td', null, h('span', {class:'cat'}, x[0])), h('td', null, h('button', {class:'lk', onclick: x[2]}, x[1]), x[5] ? h('div', {class:'meta'}, x[5][2] >= 0 ? fileLink(x[5][2]) : null, includeBadge(x[5])) : null), h('td', null, x[3] ? h('span', null, h('span', {class:'mono meta'}, x[3]), copyBtn(x[3])) : ''))));
+    tb.replaceChildren(...r.slice(0, 400).map(x => h('tr', null, h('td', null, h('span', {class:'cat'}, x[0])), h('td', null, h('button', {class:'lk', onclick: x[2]}, x[1]), x[5] ? h('div', {class:'meta'}, x[5][2] >= 0 ? fileLink(x[5][2]) : null, includeBadge(x[5])) : null,
+      x[6] ? h('span', {class:'pill ' + (x[6] === 'external function' ? 'p-tag' : 'p-warn')}, x[6]) : null), h('td', null, x[3] ? h('span', null, h('span', {class:'mono meta'}, x[3]), copyBtn(x[3])) : ''))));
     info.textContent = r.length + ' result(s)' + (r.length > 400 ? ' - first 400 shown' : ''); }
   draw(); setTimeout(() => q.focus(), 0);
 };
@@ -1421,6 +1474,8 @@ R.exports = () => {
 
 R.acc = () => {
   main.append(h('p', {class:'hint'}, 'How the map was built and how far to trust it. Counts from PHP\'s tokenizer are compared with an independent line-by-line text search of the same files.'));
+  if (Array.isArray(D.unresolvedCalls)) main.append(h('div', {class:'box'}, h('b', null, 'Call target uncertainty'),
+    h('p', {class:'meta'}, fmt(UNRESOLVED_REVIEW) + ' call sites need target review and ' + fmt(UNRESOLVED_EXTERNAL) + ' call functions outside the scanned source' + (UNRESOLVED_OMITTED ? '; ' + fmt(UNRESOLVED_OMITTED) + ' more observations were omitted by the map size cap' : '') + '. Candidate lists add no graph edges, though some targets may have separate static edges. Outside-source calls include built-ins and dependencies. Search by expression, reason or source location in the Search tab. JavaScript and TypeScript have sink scanning but no call graph observations in this map.')));
   main.append(h('h2', null, 'Checks'));
   main.append(h('table', null, h('thead', null, h('tr', null, ['Check', 'Map', 'Compared with', 'Note'].map(c => h('th', null, c)))),
     h('tbody', null, D.checks.map(c => h('tr', null, h('td', null, c[0]), h('td', null, fmt(c[1])), h('td', null, c[2] ? fmt(c[2]) + ' (' + (100 * c[1] / c[2]).toFixed(1) + '%)' : '-'), h('td', {class:'meta'}, c[3]))))));

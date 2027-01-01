@@ -55,7 +55,7 @@ the map lists the declarations found and the unresolved parts for the selected a
 
 | Framework | Sources and requirements inspected |
 |---|---|
-| WordPress | Shipped/default and custom roles, capability declarations, AJAX/REST registrations and permission callbacks. |
+| WordPress | Shipped/default and custom roles, capability declarations, AJAX/REST registrations and permission callbacks. Plugin-only Core comment ingress and dynamic action/tag names are marked as unresolved dispatch candidates. |
 | Joomla | Installation groups/rules, group inheritance and explicit grants/denials; resource-specific checks remain contextual. |
 | Drupal | Role configuration and permissions, route permission/role requirements and access handlers. |
 | Laravel | Role/permission declarations, middleware, abilities and policy requirements. |

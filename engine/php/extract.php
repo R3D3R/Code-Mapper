@@ -1866,9 +1866,20 @@ foreach ( $files as $path ) {
 			$r0   = $S[ $i - 2 ] ?? null;
 			if ( $r0 && $r0->is( T_VARIABLE ) ) {
 				$rs = [ 'v', $r0->text ];
-			} elseif ( $r0 && $r0->is( T_STRING ) && isset( $S[ $i - 4 ] ) && $S[ $i - 3 ]->is( T_OBJECT_OPERATOR ) && '$this' === $S[ $i - 4 ]->text ) {
-				$rs   = [ 'p', $r0->text ];
-				$recv = '$this->' . $r0->text;
+			} elseif ( $r0 && $r0->is( T_STRING ) ) {
+				$props = [];
+				for ( $j = $i - 2; $j >= 2 && count( $props ) < 6; $j -= 2 ) {
+					if ( ! $S[ $j ]->is( T_STRING ) || ! $S[ $j - 1 ]->is( [ T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR ] ) ) {
+						break;
+					}
+					array_unshift( $props, $S[ $j ]->text );
+					if ( $S[ $j - 2 ]->is( T_VARIABLE ) ) {
+						$base = $S[ $j - 2 ]->text;
+						$rs = '$this' === $base && 1 === count( $props ) ? [ 'p', $props[0] ] : [ 'chain', [ 'v', $base ], $props ];
+						$recv = $base . '->' . implode( '->', $props );
+						break;
+					}
+				}
 			} elseif ( $r0 && ')' === $r0->text ) {
 				$dd = 0;
 				for ( $j = $i - 2; $j >= 0; $j-- ) {
@@ -1895,7 +1906,6 @@ foreach ( $files as $path ) {
 					}
 				}
 			}
-			$add( 'm', [ $name, $recv, $t->line, $rs ] );
 			// receiver as written, for receiver-based rules: $this->input, $request->query, Factory::getApplication()->input
 			$rt = [];
 			for ( $j = $i - 2, $dd = 0; $j >= 0 && count( $rt ) < 40; $j-- ) {
@@ -1913,6 +1923,8 @@ foreach ( $files as $path ) {
 				array_unshift( $rt, $u );
 			}
 			$rtext = text( $rt, 120 );
+			$shownReceiver = in_array( $rs[0], [ 'v', 'p', 'chain' ], true ) ? $recv : $rtext;
+			$add( 'm', [ $name, $recv, $t->line, $rs, $shownReceiver . $prev->text . $name . '()' ] );
 			[ $a ] = call_args( $S, $i + 1 );
 			if ( isset( SINK_METHODS[ $ln ] ) ) {
 				[ $cat, $need ] = SINK_METHODS[ $ln ];

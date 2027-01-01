@@ -280,7 +280,11 @@ class Walker:
             self.add('k', [cat, name, line, name + '(' + ' '.join(x[1] for x in toks[args[0][0]:args[-1][1]])[:110] + ')' if args else name])
             self.sink(cat, name, line, targs, cat == 'Raw SQL call')
         if recv and recv not in self.known:
-            self.add('m', [name.rsplit('.', 1)[-1], recv, line, ['v', recv] if '.' not in recv else ['?']])
+            parts = recv.split('.')
+            rs = ['v', recv] if len(parts) == 1 else ['?']
+            if 2 <= len(parts) <= 7:
+                rs = ['chain', ['v', parts[0]], parts[1:]]
+            self.add('m', [name.rsplit('.', 1)[-1], recv, line, rs, name + '()'])
             key_name = '->' + name.rsplit('.', 1)[-1]
         else:
             if ln in self.env and not args:

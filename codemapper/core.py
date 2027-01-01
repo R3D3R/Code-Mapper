@@ -767,6 +767,7 @@ def run(root, opts):
         'sourceFingerprint': source_fingerprint, 'analysisFingerprint': analysis_fingerprint,
         'frameworks': [PR.resolve(n, profiles_all).get('name', n) for n in frameworks], 'langs': [LANG_NAMES.get(l, l) for l in langs] + (['JavaScript / TypeScript'] if any(f[3] in ('js', 'minjs') for f in files) else []),
         'files': files, 'classes': m.classes, 'F': m.F, 'C': m.C, 'Q': m.Q, 'A': m.A, 'R': m.R, 'O': m.O, 'G': m.G, 'S': m.S, 'K': m.K,
+        'unresolvedCalls': m.UNRESOLVED_CALLS, 'unresolvedCallsOmitted': m.UNRESOLVED_CALLS_OMITTED,
         'I': I, 'IG': IG, 'X': B.X, 'xNote': B.X_NOTE, 'PN': m.PN, 'vis': m.VIS, 'attrs': m.ATTRS,
         'cTu': {str(i): sorted(m.C_TUS[i]) for i in range(len(m.F)) if m.lang(i) == 'c'},
         'sinks': SINKS, 'sans': SANS, 'flows': fl.FLOW_OUT, 'ps': fl.PS, 'psum': fl.PSUM, 'sqlx': SQLX, 'outx': OUTX, 'store': STORE, 'loose': LOOSE,

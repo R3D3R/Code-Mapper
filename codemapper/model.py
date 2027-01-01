@@ -14,6 +14,8 @@ SCALARS = {'string', 'int', 'integer', 'float', 'bool', 'boolean', 'array', 'mix
            'iterable', 'object', 'resource', 'never', 'int[]', 'string[]', 'str', 'dict', 'list', 'tuple', 'set', 'bytes', 'none',
            'any', 'optional', 'var', 'dynamic', 'long', 'double', 'decimal', 'char', 'byte', 'short', 'uint', 'ulong', 'task',
            'iactionresult', 'actionresult'}
+UNRESOLVED_CALLS_LIMIT = 10000
+UNRESOLVED_CANDIDATES_LIMIT = 16
 
 
 class _SiteEdges(dict):
@@ -509,6 +511,16 @@ class Model:
             return self.types_from(rs[1], ctx, fi)
         if k == 't':   # typed receiver given directly by the extractor (C# / Python annotations)
             return self.types_from(rs[1], ctx, fi)
+        if k == 'chain':
+            # Only follow properties when each preceding receiver has class evidence.
+            if len(rs) < 3 or len(rs[2]) > 6:
+                return []
+            owners = self.recv_types(fid, rs[1])
+            for prop in rs[2]:
+                owners = list(dict.fromkeys(t for ci in owners for t in self.prop_types(ci, prop)))
+                if not owners:
+                    break
+            return owners
         return []
 
     # ------------------------------------------------------------------ edges
@@ -519,6 +531,17 @@ class Model:
         # Edge rows alternate target IDs and source lines; A uses unresolved names instead.
         self.C, self.Q, self.A, self.R, self.O = [], [], [], [], []
         self.CALL_SITES = []  # Per caller: (target, line, edge kind), without target-only deduplication.
+        important_unresolved, ordinary_unresolved = [], []
+        unresolved_total = 0
+
+        def observe(fid, line, expression, reason, candidates=(), important=True):
+            """Retain bounded review observations without adding traversable edges."""
+            nonlocal unresolved_total
+            unresolved_total += 1
+            bucket = important_unresolved if important else ordinary_unresolved
+            if len(bucket) < UNRESOLVED_CALLS_LIMIT:
+                bucket.append([fid, line, expression[:160], reason,
+                               list(candidates[:UNRESOLVED_CANDIDATES_LIMIT])])
         # G/S/K are per-function guards, request sources and security-relevant calls.
         self.G, self.S, self.K = [], [], []
         self.HF = collections.defaultdict(list)
@@ -542,6 +565,8 @@ class Model:
                     stat['plain_resolved'] += 1
                     for i in ids:
                         (prob if lang == 'c' and len(ids) > 1 else calls).setdefault(i, line)
+                    if lang == 'c' and len(ids) > 1:
+                        observe(fid, line, name + '()', 'ambiguous function', ids)
                 else:
                     if lang in ('cs', 'asp') and myc >= 0:   # C#: unqualified call to a method of the class
                         t = self.resolve_method(myc, name)
@@ -559,15 +584,20 @@ class Model:
                         continue
                     stat['plain_builtin'] += 1
                     self.builtin_calls[name.lower()] += 1
+                    observe(fid, line, name + '()', 'external function', important=False)
             for row in fa.get('m', []):
                 name, recv, line = row[0], row[1], row[2]
                 rs = row[3] if len(row) > 3 else ['?']
+                expr = row[4] if len(row) > 4 else recv + ('.' if lang in ('py', 'cs', 'asp') else '->') + name + '()'
                 targets = []
                 typed = [myc] if (recv in ('$this', 'self', 'this') and myc >= 0) else self.recv_types(fid, rs)
+                typed_missing = False
                 for t in typed:
                     r = self.resolve_method(t, name)
                     if r is not None and r not in targets:
                         targets.append(r)
+                    elif r is None:
+                        typed_missing = True
                 if targets:
                     stat['method_resolved' if recv in ('$this', 'self', 'this') else 'method_typed'] += 1
                     for r in targets:
@@ -577,6 +607,27 @@ class Model:
                             if o not in targets:
                                 ovr.setdefault(o, line)
                                 stat['override_edges'] += 1
+                    if typed_missing:
+                        observe(fid, line, expr, 'partial typed resolution', targets)
+                    elif len(targets) > 1:
+                        observe(fid, line, expr, 'multiple typed targets', targets)
+                    continue
+                if typed:
+                    subclass_targets = list(dict.fromkeys(r for t in typed for r in self.overrides(t, name)))
+                    if subclass_targets:
+                        stat['method_subclass'] += 1
+                        for r in subclass_targets:
+                            ovr.setdefault(r, line)
+                            stat['override_edges'] += 1
+                        observe(fid, line, expr, 'subclass target uncertain', subclass_targets)
+                    else:
+                        stat['method_external'] += 1
+                        observe(fid, line, expr, 'method absent on inferred receiver')
+                    continue
+                if rs[0] in ('?', 'c', 's', 'vm', 'n'):
+                    # A call result without a return type cannot inherit a same-name method guess.
+                    stat['method_external'] += 1
+                    observe(fid, line, expr, 'unknown receiver')
                     continue
                 cands = self.meth_by[lang].get(name.lower(), [])
                 if lang in ('py', 'cs'):
@@ -584,11 +635,14 @@ class Model:
                 if len(cands) == 1:
                     stat['method_unique'] += 1
                     prob.setdefault(cands[0], line)
+                    observe(fid, line, expr, 'probable method', cands)
                 elif cands:
                     stat['method_ambiguous'] += 1
                     amb.setdefault(name, line)
+                    observe(fid, line, expr, 'ambiguous method', cands)
                 else:
                     stat['method_external'] += 1
+                    observe(fid, line, expr, 'unknown receiver')
             for cname, name, line in fa.get('s', []):
                 lc = cname.lower()
                 if lc in ('self', 'static'):
@@ -606,8 +660,11 @@ class Model:
                             stat['override_edges'] += 1
                 else:
                     stat['static_unresolved'] += 1
+                    observe(fid, line, cname + '::' + name + '()', 'unresolved static')
             for cname, line in fa.get('n', []):
                 ci = self.class_index(cname, fi)
+                if ci < 0:
+                    observe(fid, line, 'new ' + cname + '()', 'unresolved constructor')
                 for ct in CTOR.get(lang, []) + ([self.classes[ci][1]] if ci >= 0 and lang == 'cs' else []):
                     target = self.resolve_method(ci, ct) if ci >= 0 else None
                     if target is not None:
@@ -644,14 +701,21 @@ class Model:
             self.G.append([[g, a, l] for g, a, l in fa.get('g', [])])
             self.S.append([[k, key, l] for k, key, l in fa.get('src', [])])
             self.K.append([[cat, what, l, txt] for cat, what, l, txt in fa.get('k', [])])
+            for cat, what, line, txt in fa.get('k', []):
+                if cat == 'Dynamic call':
+                    observe(fid, line, txt or what, 'dynamic call')
             for name, kind, line, dyn, summ, since in fa.get('hf', []):
                 self.HF[self.hook_alias.get(name, name)].append([fid, line, kind, dyn, summ, since])
             for name, cb, line, pri, kind, dyn in fa.get('ha', []):
                 cbid, cbtxt = self.resolve_callback(cb, fid)
                 self.HL[self.hook_alias.get(name, name)].append([fid, cbid, cbtxt, line, pri, kind, dyn])
+                if cbid < 0:
+                    observe(fid, line, cbtxt, 'unresolved callback')
             for tag, cb, line in fa.get('sc', []):
                 cbid, cbtxt = self.resolve_callback(cb, fid)
                 self.SHORT.append([tag, cbid, cbtxt, fid, line])
+                if cbid < 0:
+                    observe(fid, line, cbtxt, 'unresolved callback')
             for row in fa.get('rr', []):
                 self.REST_RAW.append((fid, row))
             for hook, line in fa.get('cron', []):
@@ -662,6 +726,9 @@ class Model:
                 self.INCS.append([fid, line, expr, dyn, metadata.get('paths'), metadata])
         for hook, cbid, cbtxt, owner, line, pri, kind in self.extra_listeners:
             self.HL[hook].append([owner, cbid, cbtxt, line, pri, kind, 0])
+        remaining = max(0, UNRESOLVED_CALLS_LIMIT - len(important_unresolved))
+        self.UNRESOLVED_CALLS = important_unresolved + ordinary_unresolved[:remaining]
+        self.UNRESOLVED_CALLS_OMITTED = unresolved_total - len(self.UNRESOLVED_CALLS)
 
     def build_hooks(self):
         """Link literal hook names with compatible dynamically constructed names."""

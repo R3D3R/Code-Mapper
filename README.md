@@ -140,13 +140,13 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
 ## The map
 
 * **Flowcharts** – request lifecycles for frameworks that define them (WordPress).
-* **Entry points** – every route, controller action, AJAX action, page, handler, hub method, API route …
-  found statically, with its handler and its gate: *no login*, *login required*, *permission check*,
-  *API token*, *internal*, *direct request*, or *no access rule found* / *guessed* where the tool could not
-  tell. An **unauthenticated surface** ranks anonymous entry points by the riskiest call they can reach.
+* **Entry points** – routes and candidate handlers found statically, with access and dispatch confidence
+  shown separately. Dynamic action names and missing handlers carry an unresolved marker. The
+  **potential unauthenticated surface** ranks mapped reach from public and uncertain entry candidates;
+  an unresolved dispatch is not confirmed anonymous reachability.
 * **Connections** – weighted shortest paths between any two functions, following calls, includes, hooks,
-  events, dispatchers (routers calling handlers), callbacks and subclass overrides. Under each path a gate
-  box lists the permission, login and request-forgery checks before and after each call.
+  events, dispatchers (routers calling handlers), callbacks and subclass overrides. Paths mark unresolved
+  call sites in their functions, while the gate box shows entry access and checks seen along the path.
 * **Roles & paths** – select roles to search forward to functions or security-relevant calls, or select a
   destination and search backward to entry points and roles. Paths show enforced requirements, source
   evidence, role provenance, guard placement, and unresolved conditions. Multiple roles can be combined
@@ -156,13 +156,16 @@ Folder exclusions skip the whole subtree; file exclusions never exclude a direct
 * **Data flows** – inter-procedural flows from request data (and second-order stored data such as session,
   options, cache) to sinks: SQL, commands, code evaluation, deserialisation, files, outbound HTTP, redirects,
   templates, output, headers, LDAP/XPath and more, with the sanitisers seen on the way and the call chain.
+  Registered WordPress filter returns can carry values into later sinks; configured query mutation hooks
+  are labeled as mutation sites, not SQL execution.
 * **Bug classes** – object-injection candidates (deserialisation calls and magic methods), SQL built from
   values, output without escaping (with HTML context), loose token comparisons, weak randomness, redirects.
   Flagged SQL/output sites show linked flow witnesses when found, nearby numbered source lines, and
   explicitly unlinked related source candidates to help inspect filters and allowlists.
 * **Hooks & events**, **Subsystems**, **JavaScript**, and **Search** – navigate and search the extracted
-  facts. Search includes full include/require expressions, their source locations and resolved targets;
-  unresolved paths remain searchable too.
+  facts. Search includes include/require expressions and unresolved call observations by expression,
+  reason and source location. Candidate lists add no traversable edges; some targets may have separate
+  static edges with their own confidence labels.
 * **Accuracy & limits** – counts cross-checked against an independent text search, known-answer checks,
   and explicit coverage limits.
 * **Exports** – role profiles, nodes, edges, flows, JSON graph, GraphML, and manual path reviews. Export
@@ -218,8 +221,10 @@ See [docs/PROFILES.md](docs/PROFILES.md) for every key, and
 * If multiple independent applications use the same language in the selected tree, Code-Mapper stops
   and lists their roots. Scan each application separately or exclude the others; their route settings
   and symbols cannot safely be combined in one analysis. Supporting libraries remain part of the scan.
-* The analysis is static. Unresolved calls through variables, reflection and runtime-built names are listed as
-  dynamic calls. Known C function-pointer targets can be followed. Routes, listeners and services added at runtime by extensions, dependency
+* The analysis is static. Unresolved or ambiguous calls are recorded by source line across C, PHP, Python,
+  C# and classic ASP, with a bounded list of possible targets where available. JavaScript and TypeScript
+  have sink scanning, not function-level call observations. Known C function-pointer targets can be followed.
+  Routes, listeners and services added at runtime by extensions, dependency
   injection containers or configuration stored in a database are not known.
 * PHP include paths use literals, known constants, configured helpers and simple local assignments.
   Conditional or partially known paths can have several guessed targets; unknown alternatives stay
@@ -227,6 +232,10 @@ See [docs/PROFILES.md](docs/PROFILES.md) for every key, and
   return values of included files are not inferred.
 * Data flow is approximate: array keys and object properties are not tracked separately, a value assigned
   in a branch is assumed to reach later code, and each function keeps at most 400 flows.
+  WordPress query mutations through `pre_get_posts` and `$query->set()` are reported as mutation sites;
+  direct `query_vars` property writes are not yet extracted. A mutation site does not prove a later SQL call.
+  Filter-return analysis keeps the original argument as a possible path when runtime callback registration
+  is uncertain, so inspect the registered callback before concluding that a value is unsanitised.
 * A sanitiser seen on a flow may not suit the sink (HTML escaping does not make SQL safe).
 * Gates are not proof of access: a check may be on another branch; middleware, firewalls, global filters
   and server configuration are applied only where a framework module reads them, and "no access rule found"
