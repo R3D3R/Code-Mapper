@@ -224,14 +224,26 @@ def checks(B, parse_errors, INCLUDES, fl):
     stat = m.stat
     CHECKS = []
     fn_diff = []
-    n_by_lang = collections.Counter(B.files[r[1]][3] for r in m.F if r[0] == '(top-level)')
-    for lang, label in (('c', 'C'), ('php', 'PHP'), ('py', 'Python'), ('cs', 'C#/.NET'), ('asp', 'Classic ASP')):
+    covered_file_ids = {r[1] for r in m.F if r[0] == '(top-level)'}
+    n_by_lang = collections.Counter(B.files[i][3] for i in covered_file_ids)
+    error_paths = set(parse_errors)
+    coverage_labels = {
+        'c': 'C files covered by C parsing',
+        'php': 'PHP files covered by PHP tokenization',
+        'py': 'Python files covered by Python AST parsing',
+        'cs': 'C#/.NET files covered by C# lexing',
+        'asp': 'Classic ASP files covered by ASP/VBScript extraction',
+    }
+    for lang in ('c', 'php', 'py', 'cs', 'asp'):
         n = n_by_lang.get(lang, 0)
         tot = sum(1 for f in B.files if f[3] == lang)
         if tot:
-            errs = [p for p in parse_errors if p in B.fidx and B.files[B.fidx[p]][3] == lang]
-            how = {'c': 'the C parser', 'php': "PHP's tokenizer", 'py': "Python's ast parser", 'cs': 'the C# lexer', 'asp': 'the ASP/VBScript lexer'}[lang]
-            CHECKS.append([label + ' files read by ' + how, n, tot, 'Files that could not be read: ' + (', '.join(errs[:20]) + (' …' if len(errs) > 20 else '') if errs else 'none') + '.'])
+            missing = [f[0] for i, f in enumerate(B.files) if f[3] == lang and i not in covered_file_ids]
+            errors = sum(path in error_paths for path in missing)
+            detail = ('Files without extracted records (up to 20): ' +
+                      (', '.join(missing[:20]) + (' …' if len(missing) > 20 else '') if missing else 'none') +
+                      '. ' + str(errors) + ' reported an extraction error; see per-file limits.')
+            CHECKS.append([coverage_labels[lang], n, tot, detail])
     if n_by_lang.get('php'):
         RX_FN = re.compile(r'^\s*(?:(?:public|protected|private|static|final|abstract)\s+)*function\s+&?\s*[A-Za-z_]\w*\s*\(')
         RX_CL = re.compile(r'^\s*(?:(?:final|abstract|readonly)\s+)*(?:class|interface|trait|enum)\s+[A-Za-z_]\w*')

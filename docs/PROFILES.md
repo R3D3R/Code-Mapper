@@ -98,7 +98,10 @@ source root. Only retained project files can be included, so exclusions also app
 | Key | Meaning |
 |---|---|
 | `c_defines` | Object-like preprocessor macro → value, for example `{"FEATURE_HTTP": "1"}`. Only the selected configuration is analysed. |
+| `c_parse_timeout_seconds` | Optional per-file preprocessing and syntax-parse limit, 1-300 seconds. No time limit applies by default. A timed-out C file is reported as unparsed; function fact extraction runs after this limit. |
+| `c_required_defines` | Macro names required to interpret the detected source profile. Missing names produce a CLI warning and map limit; they are never guessed from the host. |
 | `c_include_dirs` | Ordered project-relative header search directories, for example `["include", "src"]`. |
+| `c_include_dirs_app_relative` | For a detected source-layout profile, rebase its own `c_include_dirs` under a nested detected C application root. Extra `-x` include directories remain relative to the selected source root. |
 | `c_entry_functions` | Native startup function names. With none present, non-static functions become library API candidates. |
 | `request_functions` | Function → label for returned input, such as `getenv` → `environment`. |
 | `c_buffer_sources` | Input function → `{label, buffer_args}` or `{label, variadic_from}` for buffers filled by the call. |
@@ -108,6 +111,10 @@ source root. Only retained project files can be included, so exclusions also app
 
 These are source-analysis rules, not ABI declarations or memory-safety proofs. Unknown function-pointer
 targets, missing headers and parse failures remain visible in the report's limitations.
+
+The detected `php_src` profile provides PHP interpreter source-layout paths without choosing a build
+ABI. `examples/php-src-64-c.json` is an explicit 64-bit parser overlay; its size and alignment values
+select source branches and must be checked against the intended build.
 
 ## C# / .NET
 

@@ -1,10 +1,19 @@
 """C syntax trees with bounded, in-memory preprocessing of retained project files."""
 import collections
+import concurrent.futures
+import contextlib
 import copy
 import io
+import math
+import multiprocessing
 import os
+import pickle
 import posixpath
 import re
+import signal
+import tempfile
+import threading
+import time
 
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_SOURCE_BYTES = 128 * 1024 * 1024
@@ -13,6 +22,8 @@ MAX_MACRO_WORK = 2000000
 MAX_INCLUDE_DEPTH = 64
 MAX_INCLUDE_FILES = 10000
 MAX_PREPROCESS_BYTES = 64 * 1024 * 1024
+MAX_PARSE_TIMEOUT_SECONDS = 300
+MAX_PARALLEL_SPOOL_BYTES = 512 * 1024 * 1024
 _VIRTUAL = '/__codemap_c__/'
 
 # Parser declarations only: these do not model platform ABI, library bodies or sizes.
@@ -71,6 +82,7 @@ typedef struct __codemap_mutex pthread_mutex_t;
 typedef struct __codemap_cond pthread_cond_t;
 typedef struct __codemap_attr pthread_attr_t;
 typedef int jmp_buf[16];
+typedef int sigjmp_buf[16];
 ''' + ''.join('#define %s%s%s "%s"\n' % (prefix, letter, width, letter)
               for prefix, letters in (('PRI', 'diouxX'), ('SCN', 'dioux'))
               for letter in letters
@@ -80,6 +92,55 @@ typedef int jmp_buf[16];
 
 class PreprocessLimit(Exception):
     pass
+
+
+@contextlib.contextmanager
+def _parse_deadline(seconds):
+    """Interrupt a slow parse when safe; leave an existing process alarm untouched."""
+    expires = time.monotonic() + seconds
+    message = 'C preprocessing or syntax parse time limit reached (%s seconds)' % seconds
+
+    def check():
+        if time.monotonic() >= expires:
+            raise PreprocessLimit(message)
+
+    interrupt = (hasattr(signal, 'setitimer') and hasattr(signal, 'ITIMER_REAL')
+                 and threading.current_thread() is threading.main_thread())
+    if interrupt:
+        try:
+            existing = signal.getitimer(signal.ITIMER_REAL)
+            interrupt = not any(existing)
+        except (OSError, ValueError):
+            interrupt = False
+    if not interrupt:
+        yield check
+        check()
+        return
+
+    previous_handler = signal.getsignal(signal.SIGALRM)
+    def interrupt_parse(_signum, _frame):
+        raise PreprocessLimit(message)
+    try:
+        signal.signal(signal.SIGALRM, interrupt_parse)
+    except (OSError, ValueError):
+        yield check
+        check()
+        return
+    timer_started = False
+    try:
+        timer_started = True
+        try:
+            signal.setitimer(signal.ITIMER_REAL, seconds)
+        except (OSError, ValueError):
+            timer_started = False
+        yield check
+        check()
+    finally:
+        try:
+            if timer_started:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+        finally:
+            signal.signal(signal.SIGALRM, previous_handler)
 
 
 def _relative(path):
@@ -102,7 +163,7 @@ def _dependencies():
     return pcpp, c_ast, c_generator, c_parser
 
 
-def _preprocessor(pcpp, sources, profile, root=''):
+def _preprocessor(pcpp, sources, profile, root='', suffix_index=None, check_deadline=None):
     class ProjectPreprocessor(pcpp.Preprocessor):
         def __init__(self):
             self.work = 0
@@ -112,6 +173,9 @@ def _preprocessor(pcpp, sources, profile, root=''):
             self.diagnostics = []
             self.shims = set()
             self.visited = set()
+            self.guessed_includes = 0
+            self.check_deadline = check_deadline or (lambda: None)
+            self.tokens_seen = 0
             self.input_work = self.include_count = 0
             self.braces, self.block_ends = [], {}
             self.include_dirs = []
@@ -136,6 +200,7 @@ def _preprocessor(pcpp, sources, profile, root=''):
             raise IOError('Only retained project sources are available')
 
         def expand_macros(self, tokens, *args, **kwargs):
+            self.check_deadline()
             self.work += len(tokens)
             if self.work > MAX_MACRO_WORK:
                 raise PreprocessLimit('C macro expansion work limit reached')
@@ -145,6 +210,7 @@ def _preprocessor(pcpp, sources, profile, root=''):
             return result
 
         def parsegen(self, text, source=None, abssource=None):
+            self.check_deadline()
             if self.include_depth >= MAX_INCLUDE_DEPTH:
                 raise PreprocessLimit('C include nesting limit reached')
             self.input_work += len(text)
@@ -157,6 +223,9 @@ def _preprocessor(pcpp, sources, profile, root=''):
             yield from super().parsegen(text, source, abssource)
 
         def token(self):
+            self.tokens_seen += 1
+            if self.tokens_seen % 1024 == 0:
+                self.check_deadline()
             tok = super().token()
             if tok is not None:
                 source = _relative(tok.source)
@@ -178,6 +247,14 @@ def _preprocessor(pcpp, sources, profile, root=''):
                 self.diagnostics.append('%s:%s: C #%s directive is ignored; physical source locations and parser declarations are retained' %
                                         (_relative(directive.source), directive.lineno, directive.value))
                 raise pcpp.OutputDirective(pcpp.Action.IgnoreAndRemove)
+            if directive.value == 'warning':
+                self.diagnostics.append('%s:%s: C #warning directive recorded without stopping parsing' %
+                                        (_relative(directive.source), directive.lineno))
+                raise pcpp.OutputDirective(pcpp.Action.IgnoreAndRemove)
+            if directive.value == 'error':
+                self.on_error(directive.source, directive.lineno,
+                              'Active C #error directive (selected build configuration may be incomplete)')
+                raise pcpp.OutputDirective(pcpp.Action.IgnoreAndRemove)
             self.on_error(directive.source, directive.lineno,
                           'Unsupported preprocessor directive #' + directive.value)
             raise pcpp.OutputDirective(pcpp.Action.IgnoreAndRemove)
@@ -196,6 +273,8 @@ def _preprocessor(pcpp, sources, profile, root=''):
             spelling = ''.join(t.value for t in tokens).strip()
             match = re.fullmatch(r'"([^"\n]+)"|<([^>\n]+)>', spelling)
             target = None
+            guessed = False
+            ambiguous = False
             filename = (match.group(1) or match.group(2)) if match else ''
             dirs = ([] if match and match.group(2) else [posixpath.dirname(owner or '')]) + self.include_dirs + ['']
             if filename and not filename.startswith(('/', '\\')) and not re.match(r'^[A-Za-z]:', filename):
@@ -204,12 +283,24 @@ def _preprocessor(pcpp, sources, profile, root=''):
                     if candidate in sources:
                         target = candidate
                         break
+                # A unique retained suffix is useful when build include dirs are unavailable.
+                if target is None and match and match.group(1) and filename not in _SYSTEM_HEADERS:
+                    suffix = _relative(filename)
+                    candidates = (suffix_index or {}).get(suffix, ()) if suffix is not None else ()
+                    if len(candidates) == 1:
+                        target, guessed = candidates[0], True
+                    else:
+                        ambiguous = len(candidates) > 1
             displayed = (raw or spelling).replace(root, '(source root)') if root else (raw or spelling)
             row = [displayed, line, int(not raw.startswith(('"', '<'))),
-                   {'c_include': True, 'target': target}]
+                   {'c_include': True, 'target': target, 'guessed': guessed}]
             if owner in sources and row not in self.edges[owner]:
                 self.edges[owner].append(row)
             if target is not None:
+                if guessed:
+                    self.guessed_includes += 1
+                    self.diagnostics.append('%s:%s: C include matched a unique retained path as a guess: %s -> %s' %
+                                            (owner or '(source)', line, displayed, target))
                 virtual = _VIRTUAL + target
                 if virtual not in self.include_once:
                     yield from self.parsegen(sources[target], target, virtual)
@@ -217,8 +308,9 @@ def _preprocessor(pcpp, sources, profile, root=''):
                 self.shims.add(filename)
                 yield from self.parsegen(_SHIM, '(system headers)', _VIRTUAL + '(system headers)')
             else:
-                self.diagnostics.append('%s:%s: C include is outside the retained files or unavailable: %s' %
-                                        (owner or '(source)', line, displayed))
+                self.diagnostics.append('%s:%s: C include %s: %s' %
+                                        (owner or '(source)', line,
+                                         'has ambiguous retained paths' if ambiguous else 'is outside the retained files or unavailable', displayed))
 
     return ProjectPreprocessor()
 
@@ -276,9 +368,94 @@ def _context(fn):
     return {key: copy.deepcopy(fn[key]) for key in ('pn', 'pt', 'rt', 'vis', 'q', 'e', 'f')}
 
 
-def extract(root, rels, profile):
-    """Parse each translation unit once and merge facts at their original source locations."""
+_WORKER_CONTEXT = None
+
+
+def _init_worker(sources, profile, suffix_index, root, timeout):
+    global _WORKER_CONTEXT
+    _WORKER_CONTEXT = (sources, profile, suffix_index, root, timeout)
+
+
+def _parse_worker(tu):
+    return _parse_unit(tu, *_WORKER_CONTEXT)
+
+
+def _can_spawn_workers():
+    import __main__
+    path = getattr(__main__, '__file__', None)
+    return bool(path and os.path.isfile(path))
+
+
+def _result_spool():
+    try:
+        return tempfile.TemporaryDirectory(prefix='codemap-c-results-')
+    except OSError as exc:
+        raise OSError('C parallel result spool could not be created; use one C worker') from exc
+
+
+def _terminate_pool(pool):
+    if hasattr(pool, 'terminate_workers'):
+        pool.terminate_workers()
+        return
+    # Older Python lacks terminate_workers(); stop active children after cancelling queued work.
+    processes = list((getattr(pool, '_processes', None) or {}).values())
+    pool.shutdown(wait=False, cancel_futures=True)
+    for process in processes:
+        if process.is_alive():
+            process.terminate()
+    for process in processes:
+        process.join(timeout=1)
+        if process.is_alive():
+            process.kill()
+            process.join(timeout=1)
+
+
+def _parse_unit(tu, sources, profile, suffix_index, root, timeout):
+    """Return one TU's facts without mutating the shared project records."""
     pcpp, c_ast, c_generator, c_parser = _dependencies()
+    parser, generator = c_parser.CParser(), c_generator.CGenerator()
+    pp = _preprocessor(pcpp, sources, profile, root, suffix_index)
+    error = None
+    try:
+        deadline = _parse_deadline(timeout) if timeout is not None else contextlib.nullcontext(lambda: None)
+        with deadline as check_deadline:
+            pp.check_deadline = check_deadline
+            pp.parse(sources[tu], source=_VIRTUAL + tu)
+            check_deadline()
+            output = _BoundedOutput()
+            pp.write(output)
+            check_deadline()
+            tree = parser.parse(output.getvalue(), filename=tu)
+            check_deadline()
+            if pp.return_code:
+                raise ValueError('C preprocessing reported errors')
+    except Exception as exc:
+        error = str(exc).replace(root, '(source root)').replace(_VIRTUAL, '')
+        tree = None
+    functions = []
+    if tree is not None:
+        for node in tree.ext:
+            if not isinstance(node, c_ast.FuncDef):
+                continue
+            rel = _relative(node.decl.coord.file)
+            if rel not in sources:
+                continue
+            fn, notes, limits = _function_record(node, rel, tu, profile, tree.ext, generator, c_ast, pp.block_ends)
+            functions.append((rel, fn, notes, limits))
+    return {'tu': tu, 'error': error, 'diagnostics': pp.diagnostics, 'shims': sorted(pp.shims),
+            'guessed_includes': pp.guessed_includes, 'edges': dict(pp.edges),
+            'visited': sorted(pp.visited) if tree is not None else [], 'functions': functions}
+
+
+def extract(root, rels, profile, progress=None, workers=None):
+    """Parse each translation unit once and merge facts at their original source locations."""
+    _dependencies()
+    timeout = profile.get('c_parse_timeout_seconds')
+    if 'c_parse_timeout_seconds' in profile and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+                                                  or not math.isfinite(timeout) or not 1 <= timeout <= MAX_PARSE_TIMEOUT_SECONDS):
+        raise ValueError('c_parse_timeout_seconds must be a number from 1 to %s' % MAX_PARSE_TIMEOUT_SECONDS)
+    if workers is not None and (isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 4):
+        raise ValueError('C workers must be an integer from 1 to 4')
     root = os.path.realpath(root)
     sources, records = {}, {}
     source_bytes = 0
@@ -296,54 +473,61 @@ def extract(root, rels, profile):
                 text = source.read(MAX_SOURCE_BYTES + 1)
             if len(text) > MAX_SOURCE_BYTES:
                 raise PreprocessLimit('C source size limit reached')
-            source_bytes += len(text)
-            if source_bytes > MAX_TOTAL_SOURCE_BYTES:
+            if source_bytes + len(text) > MAX_TOTAL_SOURCE_BYTES:
                 raise PreprocessLimit('C retained source total size limit reached')
+            source_bytes += len(text)
             text = text.decode('utf-8', errors='replace')
             sources[rel] = text
             record['n'] = text.count('\n') + 1
         except (OSError, PreprocessLimit) as exc:
             record['err'] = str(exc).replace(root, '(source root)')
-    parser, generator = c_parser.CParser(), c_generator.CGenerator()
     completed, failed, definitions = set(), {}, {}
+    suffix_index = collections.defaultdict(list)
+    for rel in sources:
+        parts = rel.split('/')
+        for offset in range(len(parts)):
+            suffix_index['/'.join(parts[offset:])].append(rel)
     units = [rel for rel in sources if rel.lower().endswith('.c')]
-    pending = list(units)
-    while pending or set(sources) - completed - set(failed):
-        tu = pending.pop(0) if pending else sorted(set(sources) - completed - set(failed))[0]
-        if tu in completed and tu not in units:
-            continue
-        pp = _preprocessor(pcpp, sources, profile, root)
-        try:
-            pp.parse(sources[tu], source=_VIRTUAL + tu)
-            output = _BoundedOutput()
-            pp.write(output)
-            tree = parser.parse(output.getvalue(), filename=tu)
-            if pp.return_code:
-                raise ValueError('C preprocessing reported errors')
-        except Exception as exc:
-            detail = str(exc).replace(root, '(source root)').replace(_VIRTUAL, '')
-            failed[tu] = detail
-            records[tu]['limits'].append('C parse failed for %s: %s' % (tu, detail))
-            tree = None
-        records[tu]['limits'].extend(pp.diagnostics)
-        if pp.shims:
-            records[tu]['limits'].append('C system headers use minimal parser declarations, without ABI or library bodies: ' + ', '.join(sorted(pp.shims)))
-        for rel, rows in pp.edges.items():
+    unit_set = set(units)
+    worker_count = workers if workers is not None else (2 if len(units) >= 32 else 1)
+    if worker_count > 1 and not _can_spawn_workers():
+        if workers is not None:
+            raise ValueError('C parallel workers require an importable Python entry script; use one worker here')
+        worker_count = 1
+    attempted = parsed = failures = unit_done = header_done = header_total = 0
+    backpressure = ''
+    progress_covered, active = set(), set()
+
+    def report(phase, current, unit_kind):
+        if progress is not None:
+            progress({'phase': phase, 'current': current, 'unit_kind': unit_kind,
+                      'attempted': attempted, 'total_units': len(units), 'parsed': parsed,
+                      'failed': failures, 'covered': len(progress_covered), 'total_files': len(records),
+                      'unit_done': unit_done, 'unit_total': len(units),
+                      'header_done': header_done, 'header_total': header_total,
+                      'active': sorted(active), 'active_kind': 'in_flight',
+                      'backpressure': backpressure})
+
+    def merge(result):
+        tu = result['tu']
+        if result['error'] is not None:
+            failed[tu] = result['error']
+            records[tu]['limits'].append('C parse failed for %s: %s' % (tu, result['error']))
+        records[tu]['limits'].extend(result['diagnostics'])
+        if result['guessed_includes']:
+            records[tu]['limits'].append('C preprocessing used %s unique-path include guesses; parsed function facts may depend on unverified build include paths.' % result['guessed_includes'])
+        if result['shims']:
+            records[tu]['limits'].append('C system headers use minimal parser declarations, without ABI or library bodies: ' + ', '.join(result['shims']))
+        for rel, rows in result['edges'].items():
             incs = records[rel]['top'].setdefault('inc', [])
             incs.extend(row for row in rows if row not in incs)
-        if tree is None:
-            continue
-        completed.update(pp.visited)
+        if result['error'] is not None:
+            return
+        completed.update(result['visited'])
         completed.add(tu)
-        for rel in pp.visited:
+        for rel in result['visited']:
             records[rel].setdefault('tu', []).append(tu)
-        for node in tree.ext:
-            if not isinstance(node, c_ast.FuncDef):
-                continue
-            rel = _relative(node.decl.coord.file)
-            if rel not in sources:
-                continue
-            fn, notes, limits = _function_record(node, rel, tu, profile, tree.ext, generator, c_ast, pp.block_ends)
+        for rel, fn, notes, limits in result['functions']:
             records[rel]['notes'].extend(notes)
             records[rel]['limits'].extend(limits)
             key = (rel, fn['n'], fn['l'])
@@ -368,6 +552,105 @@ def extract(root, rels, profile):
                     for kind, values in fn['f'].items():
                         existing['f'].setdefault(kind, [])
                         existing['f'][kind].extend(value for value in values if value not in existing['f'][kind])
+
+    def finish(result, unit_kind, headers=None):
+        nonlocal attempted, parsed, failures, unit_done, header_done
+        tu = result['tu']
+        active.discard(tu)
+        attempted += 1
+        if result['error'] is None:
+            parsed += 1
+            progress_covered.update(result['visited'])
+            progress_covered.add(tu)
+        else:
+            failures += 1
+        if unit_kind == 'translation unit':
+            unit_done += 1
+        elif headers is not None:
+            header_done = len(headers & (completed | set(failed)))
+        report('done', tu, unit_kind)
+
+    if worker_count == 1:
+        for tu in units:
+            active.add(tu)
+            report('start', tu, 'translation unit')
+            result = _parse_unit(tu, sources, profile, suffix_index, root, timeout)
+            merge(result)
+            finish(result, 'translation unit')
+    else:
+        with _result_spool() as spool_dir:
+            pool = concurrent.futures.ProcessPoolExecutor(
+                max_workers=worker_count, mp_context=multiprocessing.get_context('spawn'),
+                initializer=_init_worker, initargs=(sources, profile, suffix_index, root, timeout))
+            try:
+                pending, ready = {}, {}
+                submitted = merged = spool_bytes = 0
+                window = 4 * worker_count
+                while merged < len(units):
+                    while submitted < len(units) and len(pending) < window and not backpressure:
+                        tu = units[submitted]
+                        pending[pool.submit(_parse_worker, tu)] = submitted
+                        submitted += 1
+                        active.add(tu)
+                        report('start', tu, 'translation unit')
+                    done, _ = concurrent.futures.wait(pending, return_when=concurrent.futures.FIRST_COMPLETED)
+                    for future in done:
+                        index = pending.pop(future)
+                        result = future.result()
+                        finish(result, 'translation unit')
+                        if index == merged:
+                            ready[index] = ('memory', result, '')
+                            continue
+                        blob = pickle.dumps(result, protocol=pickle.HIGHEST_PROTOCOL)
+                        if spool_bytes + len(blob) <= MAX_PARALLEL_SPOOL_BYTES:
+                            path = os.path.join(spool_dir, str(index))
+                            try:
+                                with open(path, 'wb') as output:
+                                    output.write(blob)
+                            except OSError:
+                                with contextlib.suppress(OSError):
+                                    os.unlink(path)
+                                ready[index] = ('memory', result, 'spool_unavailable')
+                            else:
+                                ready[index] = ('file', path, len(blob))
+                                spool_bytes += len(blob)
+                        else:
+                            # Keep at most the current in-flight window in memory until the gap closes.
+                            ready[index] = ('memory', result, 'spool_limit')
+                    while merged in ready:
+                        item = ready.pop(merged)
+                        if item[0] == 'file':
+                            with open(item[1], 'rb') as stored:
+                                result = pickle.load(stored)
+                            os.unlink(item[1])
+                            spool_bytes -= item[2]
+                        else:
+                            result = item[1]
+                        merge(result)
+                        merged += 1
+                    reasons = {item[2] for item in ready.values() if item[0] == 'memory' and item[2]}
+                    next_backpressure = ('spool_unavailable' if 'spool_unavailable' in reasons else
+                                         'spool_limit' if 'spool_limit' in reasons else '')
+                    if next_backpressure != backpressure:
+                        backpressure = next_backpressure
+                        report('state', units[merged] if merged < len(units) else '', 'translation unit')
+            except BaseException:
+                with contextlib.suppress(Exception):
+                    _terminate_pool(pool)
+                raise
+            else:
+                pool.shutdown(wait=True)
+
+    # C translation units may run in parallel; remaining standalone headers parse sequentially.
+    headers = set(sources) - completed - set(failed) - unit_set
+    header_total = len(headers)
+    while headers - completed - set(failed):
+        tu = min(headers - completed - set(failed))
+        active.add(tu)
+        report('start', tu, 'header')
+        result = _parse_unit(tu, sources, profile, suffix_index, root, timeout)
+        merge(result)
+        finish(result, 'header', headers)
     for rel, record in records.items():
         if rel in failed and rel not in completed:
             record['err'] = failed[rel]

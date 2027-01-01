@@ -422,10 +422,13 @@ class Analyzer:
         return isinstance(node, c_ast.Constant) and node.type == 'string'
 
     def state(self):
-        return copy.deepcopy((self.env, self.ptrs, self.aliases, self.variables, self.pointer_vars))
+        # Value maps are replaced on writes, so branch snapshots only need new containers.
+        return (self.env.copy(), self.ptrs.copy(), self.aliases.copy(),
+                self.variables.copy(), self.pointer_vars.copy())
 
     def restore(self, state):
-        self.env, self.ptrs, self.aliases, self.variables, self.pointer_vars = copy.deepcopy(state)
+        self.env, self.ptrs, self.aliases = (state[0].copy(), state[1].copy(), state[2].copy())
+        self.variables, self.pointer_vars = state[3].copy(), state[4].copy()
 
     def restore_scope(self, before, declared):
         for name in declared:
@@ -453,7 +456,7 @@ class Analyzer:
             b, ub = right[1].get(name, (set(), True))
             self.ptrs[name] = self.cap_targets(a | b, ua or ub)
         for name, aliases in right[2].items():
-            self.aliases.setdefault(name, set()).update(aliases)
+            self.aliases[name] = self.aliases.get(name, set()) | aliases
         self.variables.update(right[3])
         self.pointer_vars.update(right[4])
 

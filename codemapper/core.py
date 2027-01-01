@@ -15,6 +15,7 @@ import secrets
 import subprocess
 import tempfile
 import threading
+import time
 
 from . import includes as INC
 from . import profile as PR
@@ -356,6 +357,159 @@ def _php_records(root, profile):
             raise SystemExit('PHP extractor failed:\n' + (failure + '\n' if failure else '') + detail)
 
 
+class _CProgress:
+    """Report bounded C parse progress while a translation unit is still running."""
+
+    def __init__(self, log, heartbeat_seconds=30, clock=None):
+        self.log = log
+        self.heartbeat_seconds = heartbeat_seconds
+        self.clock = clock or time.monotonic
+        self.state = None
+        self.active_since = {}
+        self.phase_started = {}
+        self.phase_base_done = {}
+        self.phase_last_done = {}
+        self.phase_last_at = {}
+        self.lock = threading.Lock()
+        self.print_lock = threading.Lock()
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self._heartbeat, name='c-parser-progress', daemon=True)
+        self.thread.start()
+
+    def _emit(self, message):
+        # Progress output must never abort source analysis.
+        try:
+            with self.print_lock:
+                self.log(message)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _safe_path(path):
+        current = str(path or '').replace('\\', '/').replace('\n', '?').replace('\r', '?')
+        if not current or current.startswith('/') or current == '..' or current.startswith('../') or '/..' in current:
+            current = '(source file)'
+        return current
+
+    @classmethod
+    def _safe_state(cls, event):
+        if not isinstance(event, dict):
+            return None
+        def count(key):
+            try:
+                return max(0, int(event.get(key, 0)))
+            except (TypeError, ValueError):
+                return 0
+        active = event.get('active') or []
+        if not isinstance(active, (list, tuple)):
+            active = []
+        unit_total = count('unit_total') if 'unit_total' in event else count('total_units')
+        unit_done = count('unit_done') if 'unit_done' in event else min(count('attempted'), unit_total)
+        return {'phase': event.get('phase'), 'current': cls._safe_path(event.get('current')),
+                'unit_kind': 'header' if event.get('unit_kind') == 'header' else 'translation unit',
+                'active_kind': 'in_flight' if event.get('active_kind') == 'in_flight' else 'unknown',
+                'backpressure': event.get('backpressure') if event.get('backpressure') in ('spool_limit', 'spool_unavailable') else '',
+                'active_count': len(active), 'active': [cls._safe_path(path) for path in active[:64]],
+                'unit_done': unit_done, 'unit_total': unit_total,
+                **{key: count(key) for key in ('attempted', 'parsed', 'failed', 'covered', 'total_files', 'header_done', 'header_total')}}
+
+    def update(self, event):
+        state = self._safe_state(event)
+        if state is None:
+            return
+        now = self.clock()
+        with self.lock:
+            first = self.state is None
+            self.state = state
+            phase = state['unit_kind']
+            done = state['header_done'] if phase == 'header' else state['unit_done']
+            if phase not in self.phase_started:
+                self.phase_started[phase] = now
+                self.phase_base_done[phase] = done
+                self.phase_last_done[phase] = done
+                self.phase_last_at[phase] = now
+            elif done > self.phase_last_done[phase]:
+                if now - self.phase_last_at[phase] >= 60:
+                    self.phase_started[phase] = now
+                    self.phase_base_done[phase] = done
+                self.phase_last_done[phase] = done
+                self.phase_last_at[phase] = now
+            self.active_since = {path: self.active_since.get(path, now) for path in state['active']}
+            line = self._progress_line(state, now)
+        if first:
+            self._emit('C: scheduled ' + state['unit_kind'] + ' ' + state['current'] +
+                       ' (' + str(state['unit_total']) + ' translation units; ' +
+                       str(state['total_files']) + ' selected C files); ' + line)
+
+    @staticmethod
+    def _bar(done, total):
+        filled = 20 if total == 0 else min(20, 20 * min(done, total) // total)
+        percent = 100 if total == 0 else min(100, 100 * min(done, total) // total)
+        return '[' + '#' * filled + '-' * (20 - filled) + '] ' + str(percent) + '%'
+
+    @staticmethod
+    def _duration(seconds):
+        seconds = max(0, int(seconds + .5))
+        if seconds < 60:
+            return str(seconds) + 's'
+        minutes, seconds = divmod(seconds, 60)
+        if minutes < 60:
+            return str(minutes) + 'm' + str(seconds).zfill(2) + 's'
+        hours, minutes = divmod(minutes, 60)
+        return str(hours) + 'h' + str(minutes).zfill(2) + 'm'
+
+    def _progress_line(self, state, now):
+        header = state['unit_kind'] == 'header'
+        done = state['header_done'] if header else state['unit_done']
+        total = state['header_total'] if header else state['unit_total']
+        phase = 'headers' if header else 'units'
+        line = (phase + ' ' + self._bar(done, total) + ' ' + str(done) + '/' + str(total) +
+                (' settled' if header else ' completed') + '; ' + self._summary(state))
+        started = self.phase_started.get(state['unit_kind'])
+        last_at = self.phase_last_at.get(state['unit_kind'])
+        if state['backpressure'] == 'spool_limit':
+            line += '; submissions paused at 512 MiB result spool cap; ETA uncertain (waiting for ordered merge)'
+        elif state['backpressure'] == 'spool_unavailable':
+            line += '; submissions paused: disk result spool unavailable; ETA uncertain (bounded memory fallback)'
+        elif done < total and last_at is not None and now - last_at >= 60:
+            line += '; ETA uncertain (no completed units for ' + self._duration(now - last_at) + ')'
+        elif done < total and started is not None and now > started:
+            observed = done - self.phase_base_done.get(state['unit_kind'], done)
+            if observed >= 3:
+                line += '; rough ETA ' + self._duration((now - started) * (total - done) / observed)
+        if state['active']:
+            ordered = sorted(state['active'], key=lambda path: self.active_since.get(path, now))
+            shown = [path + ' since submission ' + self._duration(now - self.active_since.get(path, now)) for path in ordered[:2]]
+            kind = 'in flight (queued or running)' if state['active_kind'] == 'in_flight' else 'reported pending'
+            line += '; ' + str(state['active_count']) + ' ' + kind + ': ' + ', '.join(shown)
+        elif state['phase'] == 'start':
+            line += '; latest submitted ' + state['current']
+        return line
+
+    @staticmethod
+    def _summary(state):
+        return (str(state['attempted']) + ' parse attempts; ' + str(state['parsed']) + ' succeeded, ' +
+                str(state['failed']) + ' failed; ' + str(state['covered']) + '/' +
+                str(state['total_files']) + ' C files covered')
+
+    def _heartbeat(self):
+        while not self.stop.wait(self.heartbeat_seconds):
+            with self.lock:
+                state = dict(self.state) if self.state is not None else None
+                line = self._progress_line(state, self.clock()) if state is not None else None
+            if state is not None:
+                self._emit('C: ' + line)
+
+    def close(self, completed=False):
+        self.stop.set()
+        self.thread.join()
+        with self.lock:
+            state = dict(self.state) if self.state is not None else None
+            line = self._progress_line(state, self.clock()) if state is not None else None
+        if state is not None:
+            self._emit('C: parsing ' + ('finished' if completed else 'stopped') + ': ' + line)
+
+
 def run(root, opts):
     """Build the HTML report and return its counts, checks, and optional graph data."""
     B = Build(root, opts)
@@ -407,7 +561,12 @@ def run(root, opts):
                 for x in reversed(chain):
                     if x not in done:
                         done.add(x)
-                        p = PR.merge_into(p, json.loads(json.dumps(profiles_all[x])))
+                        overlay = json.loads(json.dumps(profiles_all[x]))
+                        if lang == 'c' and overlay.pop('c_include_dirs_app_relative', False):
+                            prefix = B.application_roots.get('c', '')
+                            overlay['c_include_dirs'] = [posixpath.normpath(prefix + directory)
+                                                         for directory in overlay.get('c_include_dirs', [])]
+                        p = PR.merge_into(p, overlay)
         for extra in opts.get('extra_profiles') or []:
             x = PR.load_extra(extra)
             if x.get('language', lang) == lang:
@@ -447,6 +606,18 @@ def run(root, opts):
     # ------------------------------------------------------------ extractors
     records = []
     if 'c' in merged:
+        c_workers = opts.get('c_workers')
+        if c_workers is not None and (isinstance(c_workers, bool) or not isinstance(c_workers, int) or not 1 <= c_workers <= 4):
+            raise SystemExit('C parser workers must be an integer from 1 to 4.')
+        required = merged['c'].get('c_required_defines') or []
+        if not isinstance(required, list) or any(not isinstance(name, str) or not re.fullmatch(r'[A-Za-z_]\w*', name) for name in required):
+            raise SystemExit('c_required_defines must be a list of C macro names.')
+        missing = [name for name in required if name not in (merged['c'].get('c_defines') or {})]
+        if missing:
+            warning = ('C build defines are missing: ' + ', '.join(missing) +
+                       '. Conditional C branches and path results may be incomplete; supply build-matched values with -x.')
+            B.limits.append(warning)
+            log('C:', warning)
         try:
             from .extractors import c_ast
             import pycparser
@@ -456,10 +627,16 @@ def run(root, opts):
                              'python -m pip install -r ' + os.path.join(BASE, 'requirements-c.txt') +
                              ', or run with the Python environment where they are installed.') from e
         log('C: preprocessing and parsing', sum(f[3] == 'c' for f in files), 'files')
+        progress = _CProgress(log)
+        completed = False
         try:
-            c_records = c_ast.extract(B.root, [f[0] for f in files if f[3] == 'c'], merged['c'])
+            c_records = c_ast.extract(B.root, [f[0] for f in files if f[3] == 'c'], merged['c'],
+                                      progress=progress.update, workers=c_workers)
+            completed = True
         except ValueError as e:
             raise SystemExit('C analysis could not start: ' + str(e)) from e
+        finally:
+            progress.close(completed)
         for record in c_records:
             files[fidx[record['p']]][2] = record.get('n', 0)
             B.notes.extend(record.get('notes', []))
@@ -551,7 +728,7 @@ def run(root, opts):
         if lang == 'c':
             # The preprocessor already resolved this directive against retained headers only.
             target = fidx.get(metadata.get('target'), -1)
-            INCLUDES.append([owner, line, target, expr, dyn, 0])
+            INCLUDES.append([owner, line, target, expr, dyn, int(target >= 0 and bool(metadata.get('guessed')))])
             continue
         expressions = paths or [expr]
         targets = {}

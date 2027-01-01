@@ -119,6 +119,23 @@ class CFlowTests(unittest.TestCase):
         facts = self.facts('void target(char *); void (*handler)(char *) = target; struct Ops { void (*run)(char *); }; struct Ops ops = {.run = target}; void test(char *input) { handler(input); ops.run(input); }')
         self.assertEqual([row[0] for row in facts['ca']], ['target', 'target'])
 
+    def test_branch_snapshots_keep_global_writes_aliases_and_pointer_targets(self):
+        globals_ = ''.join('int unused_%d;\n' % index for index in range(200))
+        source = globals_ + '''void first(char *); void second(char *);
+void (*handler)(char *) = first; char *global_buffer;
+void test(char *input, int flag) {
+  char *alias = global_buffer;
+  if (flag) { handler = second; alias = input; }
+  else { read(0, alias, 2); }
+  handler(input);
+  system(global_buffer);
+}
+'''
+        facts = self.facts(source)
+        self.assertTrue({'first', 'second'}.issubset(self.calls(facts)))
+        self.assertIn('Q|read[alias]', self.origins(facts))
+        self.assertNotIn('P|0', self.origins(facts))
+
     def test_function_pointer_arrays_keep_bounded_candidates(self):
         facts = self.facts('void first(char *); void second(char *); void test(int index, char *input) { void (*callbacks[])(char *) = {first, second}; callbacks[index](input); }')
         self.assertEqual(self.calls(facts), {'first', 'second'})

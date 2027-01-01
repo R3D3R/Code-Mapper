@@ -74,7 +74,13 @@ C files (`.c`, `.h`) are detected automatically; `-p c` selects the same base pr
 The parser uses [pycparser](https://github.com/eliben/pycparser) and the
 [pcpp preprocessor](https://ned14.github.io/pcpp/preprocessor.html). It reads retained project headers
 and expands macros without running compilers, build scripts or the project itself. Standard-library
-headers use minimal parser shims. Unsupported syntax and missing headers are reported in the map.
+headers use minimal parser shims. Large C scans use two worker processes by default; `--c-workers 1`
+runs sequentially, and `--c-workers 2` through `4` process C translation units in parallel.
+Remaining standalone headers are parsed sequentially. The C stage shows separate phase progress
+bars and a rough ETA; it marks pauses when the bounded result spool delays new submissions.
+No C file is skipped for taking too long by default. If you explicitly set `c_parse_timeout_seconds`
+in an extra profile (1-300 seconds), timed-out files are marked unparsed in the map. Unsupported
+syntax and missing headers are also reported there.
 
 Supply build-specific macros and project-relative header directories through an extra profile:
 
@@ -99,6 +105,26 @@ chains omit that call and its return value until the intended build sources are 
 Header functions expanded differently by source-file macros keep separate definitions and translation-unit
 labels in the viewer and exports.
 
+#### PHP interpreter source trees
+
+The `php_src` C profile is detected when both `main/php.h` and `Zend/zend.h` are present. It supplies
+the PHP source tree's header search paths and parser-only API export definitions. It does not choose
+an ABI or build configuration. Without `SIZEOF_ZEND_LONG` and `SIZEOF_SIZE_T`, preprocessor branch
+selection is conditional and C paths may be incomplete or wrong; the CLI and map report that gap.
+In an unconfigured source checkout, many C files can still fail to parse. Check **Accuracy & limits**
+before treating a missing C path as meaningful.
+
+If the intended build uses 8-byte `zend_long` and `size_t` and 8-byte Zend memory alignment, select
+the included example explicitly:
+
+```sh
+python3 codemap.py /path/to/php-src-php-8.6.1 -x examples/php-src-64-c.json -o php-source-map.html
+```
+
+Those size values select real preprocessor branches. Verify them against the build you intend to
+study; edit a copy of the JSON for another configuration. The report labels the assumption and
+still lists unparsed files and unavailable extension dependencies.
+
 ### Options
 
 | Option | Meaning |
@@ -107,6 +133,7 @@ labels in the viewer and exports.
 | `--also-detect` | With `-p`, also add profiles that are detected. |
 | `-x FILE.json`, `--extra-profile FILE.json` | Merge your own profile on top (extra sinks, sanitisers, checks, include constants …). |
 | `--roles FILE.json` | Load a reviewed permission snapshot for role-aware searches; replaces matching roles within their application scope. |
+| `--c-workers N` | C translation-unit parser processes (1-4); large scans default to 2, small scans to 1. Remaining headers are sequential. |
 | `-e PATH`, `--exclude PATH` | Leave out a path or glob, relative to the source folder (repeatable). |
 | `-eF FOLDER [FOLDER ...]`, `--exclude-folder` | Leave out matching folders and their contents. Accepts multiple paths or globs; repeatable. |
 | `-ef FILE [FILE ...]`, `--exclude-file` | Leave out matching files. Accepts multiple paths or globs; repeatable. |

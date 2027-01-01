@@ -64,8 +64,9 @@ step('unresolved call sites stay searchable and separate from graph edges', () =
   T.go('search');
   if (!T.main.textContent.includes('Unresolved call')) throw new Error('Search did not index unresolved calls');
   const q = descendants(T.main).find(n => n.tagName === 'input' && n.attrs.type === 'search');
-  q.value = String(reason).slice(0, 20); q.on.input();
-  if (!T.main.textContent.includes(String(reason)) || !T.main.textContent.includes(T.FILES[T.F[fid][1]][0] + ':' + line)) throw new Error('Unresolved call reason or line was not searchable');
+  const loc = T.FILES[T.F[fid][1]][0] + ':' + line;
+  q.value = loc; q.on.input();
+  if (!T.main.textContent.includes(String(reason)) || !T.main.textContent.includes(loc)) throw new Error('Unresolved call reason or line was not searchable');
   T.go('acc');
   if (!T.main.textContent.includes('Candidate lists add no graph edges')) throw new Error('Accuracy panel did not distinguish unresolved observations from edges');
 });
